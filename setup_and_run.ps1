@@ -108,7 +108,28 @@ if ($hasOllama -and (Test-HttpOk "http://127.0.0.1:11434/api/tags" 4)) {
     Write-Host "[WARN] Ollama not running on :11434. Start Ollama to enable Qwen & BGE embeddings."
 }
 
+# Test whether psycopg binary loads cleanly on this machine (corporate WDAC/AppLocker can block psycopg-binary DLLs)
+$pyExe = if ($hasUv) { "uv" } elseif (Test-Path (Join-Path $BackendDir ".venv\Scripts\python.exe")) { Join-Path $BackendDir ".venv\Scripts\python.exe" } else { "python" }
+$psycopgOk = $false
+Push-Location $BackendDir
+try {
+    if ($hasUv) {
+        uv run --no-sync python -c "import psycopg" *> $null
+    } else {
+        & $pyExe -c "import psycopg" *> $null
+    }
+    $psycopgOk = ($LASTEXITCODE -eq 0)
+} catch {
+    $psycopgOk = $false
+}
+Pop-Location
+if (-not $psycopgOk) {
+    Write-Host "[WARN] Local psycopg DLL could not load (often blocked by Windows Application Control)."
+    Write-Host "       Will prefer the Linux Docker backend container if Docker is running."
+}
+
 # 4. Docker infrastructure (Postgres+pgvector, Redis, Keycloak) + migrations + catalog seed
+$useDockerBackend = $false
 Write-Host "`n[4/5] Starting Postgres (pgvector), Redis, and Keycloak..."
 if ($hasDocker) {
     Push-Location $Root
@@ -122,36 +143,58 @@ if ($hasDocker) {
             Start-Sleep -Seconds 1
         }
         Write-Host ""
-        Push-Location $BackendDir
-        Write-Host "Running database migrations (alembic)..."
-        if ($hasUv) {
-            uv run alembic upgrade head
-            Write-Host "Checking pgvector widget catalog..."
-            uv run python -m app.db.seed_catalog
+        if (-not $psycopgOk) {
+            Write-Host "[INFO] Starting backend inside Docker (bypasses Windows psycopg DLL block cleanly)..."
+            docker compose up -d --build backend
+            if ($LASTEXITCODE -eq 0) {
+                $useDockerBackend = $true
+                Write-Host "Running database migrations inside Docker backend..."
+                docker compose exec -T backend uv run --no-sync alembic upgrade head
+                Write-Host "Checking pgvector widget catalog inside Docker backend..."
+                docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog
+            }
         } else {
-            .\.venv\Scripts\python.exe -m alembic upgrade head
-            Write-Host "Checking pgvector widget catalog..."
-            .\.venv\Scripts\python.exe -m app.db.seed_catalog
+            Push-Location $BackendDir
+            Write-Host "Running database migrations (alembic)..."
+            if ($hasUv) {
+                uv run alembic upgrade head
+                Write-Host "Checking pgvector widget catalog..."
+                uv run python -m app.db.seed_catalog
+            } else {
+                .\.venv\Scripts\python.exe -m alembic upgrade head
+                Write-Host "Checking pgvector widget catalog..."
+                .\.venv\Scripts\python.exe -m app.db.seed_catalog
+            }
+            Pop-Location
         }
-        Pop-Location
     } else {
         Write-Host "[WARN] Docker Desktop is not running. Start Docker Desktop for pgvector/Redis/Keycloak."
     }
     Pop-Location
 }
 
-# 5. Launch backend (:8001) and frontend (:5173)
-Write-Host "`n[5/5] Launching Customer 360 backend (:8001) and frontend (:5173)..."
-$backendStart = if ($hasUv) { "title Customer 360 Backend (:8001) && uv run python -m app.main" } else { "title Customer 360 Backend (:8001) && .venv\Scripts\python.exe -m app.main" }
-Start-Process -FilePath "cmd.exe" -ArgumentList "/k", $backendStart -WorkingDirectory $BackendDir
+# 5. Launch backend (:8001 local OR :8002 Docker) and frontend (:5173)
+$backendPort = if ($useDockerBackend) { 8002 } else { 8001 }
+Write-Host "`n[5/5] Launching Customer 360 backend (:$backendPort) and frontend (:5173)..."
+if (-not $useDockerBackend) {
+    $backendStart = if ($hasUv) { "title Customer 360 Backend (:8001) && uv run python -m app.main" } else { "title Customer 360 Backend (:8001) && .venv\Scripts\python.exe -m app.main" }
+    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", $backendStart -WorkingDirectory $BackendDir
+} else {
+    Write-Host "[OK] Backend is running inside Docker container banking-flask-langgraph (:8002)."
+}
 if ($hasNpm) {
-    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", "title Customer 360 Frontend (:5173) && npm run dev" -WorkingDirectory $FrontendDir
+    $feCmd = if ($useDockerBackend) {
+        "title Customer 360 Frontend (:5173) && set VITE_API_PROXY_TARGET=http://127.0.0.1:8002 && npm run dev"
+    } else {
+        "title Customer 360 Frontend (:5173) && npm run dev"
+    }
+    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", $feCmd -WorkingDirectory $FrontendDir
 }
 
 Write-Host -NoNewline "Waiting for API health check"
 $healthy = $false
 for ($i = 0; $i -lt 25; $i++) {
-    if (Test-HttpOk "http://127.0.0.1:8001/api/health" 2) {
+    if (Test-HttpOk "http://127.0.0.1:$backendPort/api/health" 2) {
         $healthy = $true
         break
     }
@@ -159,6 +202,6 @@ for ($i = 0; $i -lt 25; $i++) {
     Start-Sleep -Seconds 1
 }
 Write-Host ""
-Write-Host ($(if ($healthy) { "[OK] Backend API is live on http://127.0.0.1:8001" } else { "[INFO] Backend is still starting; check the Backend terminal window." }))
+Write-Host ($(if ($healthy) { "[OK] Backend API is live on http://127.0.0.1:$backendPort" } else { "[INFO] Backend is still starting; check the Backend terminal window." }))
 Start-Process "http://localhost:5173"
 Write-Host "`nCustomer 360 launched! Open http://localhost:5173 in your browser."

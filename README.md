@@ -100,4 +100,5 @@ uv run python -m scripts.verify_20k_queries
 ## Notes
 
 - No credentials or `.env` files are stored in git.
+- **Windows Application Control (`psycopg` DLL blocked)**: If corporate policy blocks `psycopg-binary` on the host, `setup_and_run.bat` automatically switches to the Linux Docker backend container (`:8002`, full `psycopg3 + pgvector`), and `app/db/session.py` initializes Postgres lazily so the local Flask backend still boots cleanly if Docker isn't running.
 - `backend/scripts/discover_core_schema.py` refreshes the read-only Oracle schema metadata snapshot (`backend/app/data/oracle_schema_snapshot.json`).

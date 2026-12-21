@@ -16,8 +16,12 @@ from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS, KEYWORD_CATALOG
 def seed(*, force: bool = False) -> None:
     expected = len(KEYWORD_CATALOG)
     if not force:
-        with SessionLocal() as db:
-            existing = db.execute(select(func.count()).select_from(QueryCatalogEmbedding)).scalar() or 0
+        try:
+            with SessionLocal() as db:
+                existing = db.execute(select(func.count()).select_from(QueryCatalogEmbedding)).scalar() or 0
+        except Exception as exc:
+            print(f"[WARN] Skipping catalog seed because Postgres is unavailable ({type(exc).__name__}).", flush=True)
+            return
         if existing >= expected:
             print(f"Catalog already seeded ({existing}/{expected} rows). Skipping re-embedding (pass --force to refresh).", flush=True)
             return
