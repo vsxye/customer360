@@ -73,8 +73,8 @@ function packBentoColumns(
     const pSize: Size = sizes[PROFILE_ID] ?? { width: spanW, height: profileHeight };
     const pPos: Pos = positions[PROFILE_ID] ?? { x: colXs[1], y: MARGIN };
     profileBox = { ...pSize, ...pPos };
-    const belowProfile = profileBox.y + profileBox.height + GAP;
-    colBottoms = [accountBox.y + accountBox.height + GAP, belowProfile, belowProfile, belowProfile];
+    const topRowBottom = Math.max(accountBox.y + accountBox.height, profileBox.y + profileBox.height) + GAP;
+    colBottoms = [topRowBottom, topRowBottom, topRowBottom, topRowBottom];
   } else {
     colBottoms = [accountBox.y + accountBox.height + GAP, MARGIN, MARGIN, MARGIN];
   }
@@ -84,10 +84,11 @@ function packBentoColumns(
     const savedSize = sizes[tile.id];
 
     let targetCol: number;
-    if (idx === 0) targetCol = 1;
-    else if (idx === 1) targetCol = 2;
-    else if (idx === 2) targetCol = 3;
-    else {
+    if (!hasProfile && idx < 3) {
+      targetCol = idx + 1;
+    } else if (hasProfile && idx < 4) {
+      targetCol = idx;
+    } else {
       targetCol = 0;
       for (let c = 1; c < colCount; c += 1) {
         if (colBottoms[c] < colBottoms[targetCol] - 12) targetCol = c;

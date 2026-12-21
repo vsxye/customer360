@@ -328,7 +328,7 @@ def create_app() -> Flask:
                 ))
 
         customer_context: dict | None = None
-        if not demo_mode and not body.demo and is_oracle_configured() and not pure_ui_command:
+        if not demo_mode and not body.demo and is_oracle_configured() and not pure_ui_command and len(widget_ids) < 5:
             try:
                 from app.services.customer_summary import fetch_customer_summary
 

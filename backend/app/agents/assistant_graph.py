@@ -161,7 +161,16 @@ def _retrieve(state: AssistantState) -> AssistantState:
             confidence=1.0,
         )
 
-    if query.strip() in SHOW_ALL_PHRASES or re.search(r"\b(show everything|load all widgets|all dashboard widgets)\b", query):
+    # Match any natural "show all" phrasing ("show me all the widgets", "load all charts", "open every metric", etc.)
+    show_all_match = query.strip() in SHOW_ALL_PHRASES or bool(
+        re.search(
+            r"\b(?:show|load|open|display|give|list|bring|get|pull|render)\s+(?:me\s+)?(?:all|every)"
+            r"(?:\s+(?:of|the|my|dashboard|available))*\s*(?:widgets?|metrics?|charts?|graphs?|cards?|everything)\b"
+            r"|\b(?:show|load|open|give)\s+(?:me\s+)?everything\b",
+            query,
+        )
+    )
+    if show_all_match:
         return _step(
             state,
             "catalog",

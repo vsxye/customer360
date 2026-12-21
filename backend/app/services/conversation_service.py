@@ -113,9 +113,38 @@ def _fact(dataset: dict[str, Any], prompt: str) -> str:
     return f"I found {count} for {title.lower()} and opened them in the widget."
 
 
-def _summarize_dataset_for_llm(wid: str, dataset: dict[str, Any]) -> dict[str, Any]:
+def _allocate_token_budget(
+    prompt: str,
+    dataset_count: int = 0,
+    *,
+    is_open_ended: bool = False,
+) -> tuple[int, float, int]:
+    """Dynamically allocate (max_tokens, timeout_s, max_sample_rows) based on question complexity."""
+    lower = prompt.lower().strip()
+    words = len(lower.split())
+    deep_intent = bool(
+        re.search(
+            r"\b(eligible|eligibility|credit\s+score|qualify|underwrit|explain|why|how\s+does|how\s+should|"
+            r"how\s+is|recommend|advise|compare|difference|risk|strategy|analy[sz]e|assessment|summary|briefing)\b",
+            lower,
+        )
+    )
+
+    # Bulk dashboard load ("show me all the widgets"): skip bloated essays, synthesize fast & crisp.
+    if dataset_count >= 5 and not deep_intent:
+        return 0, 0.0, 0
+    if deep_intent or is_open_ended or ("?" in prompt and words >= 8):
+        return 380, 42.0, 8
+    if dataset_count >= 2 or words >= 10:
+        return 220, 28.0, 6
+    if dataset_count == 1:
+        return 130, 18.0, 6
+    return 180, 22.0, 0
+
+
+def _summarize_dataset_for_llm(wid: str, dataset: dict[str, Any], max_rows: int = 8) -> dict[str, Any]:
     rows = dataset.get("rows", [])
-    compact_rows = rows[:12]
+    compact_rows = rows[:max_rows]
     totals: dict[str, float] = {}
     if rows:
         numeric_keys = [
@@ -162,30 +191,47 @@ def conversational_reply(
     if not facts or not prompt.strip():
         return fallback, False
 
+    max_tokens, timeout_s, max_rows = _allocate_token_budget(prompt, len(datasets))
+    # For bulk "show all" loads (>= 5 widgets without an analytical question), return an instant
+    # verified Python summary (< 5ms) instead of wasting 650 Qwen tokens listing every row.
+    if max_tokens == 0:
+        ready = [ds for ds in datasets.values() if ds.get("rows")]
+        empty_cnt = len(datasets) - len(ready)
+        highlights = " ".join(_fact(ds, prompt) for ds in ready[:3])
+        note = (
+            f"Opened all {len(datasets)} widgets on the board ({len(ready)} with live Oracle data"
+            + (f", {empty_cnt} empty on this date" if empty_cnt else "")
+            + ")."
+        )
+        if ui_actions:
+            note += " " + format_ui_action_summary(ui_actions)
+        if highlights:
+            note += " " + highlights
+        note += " Ask about any specific metric, comparison, or eligibility question for a detailed breakdown."
+        return note, False
+
     grounding = dict(zip(TAGS, facts, strict=False))
     safe_prompt = re.sub(r"\b\d{5,}\b|[^\s@]+@[^\s@]+", "[identifier]", prompt[:900])
 
     # Support strict [FACT_A] JSON tests / legacy mock harnesses seamlessly
-    packets = [_summarize_dataset_for_llm(wid, ds) for wid, ds in list(datasets.items())[:8]]
+    packets = [_summarize_dataset_for_llm(wid, ds, max_rows=max_rows) for wid, ds in list(datasets.items())[:6]]
     action_note = ""
     if ui_actions:
         action_note = "UI actions applied: " + "; ".join(a.get("label", a.get("type", "updated")) for a in ui_actions)
 
     system_prompt = (
         "You are an expert senior banking intelligence assistant inside Customer 360. "
-        "Respond directly to the user's question in natural, clear, well-structured plain-text paragraphs "
-        "(like ChatGPT) — insightful, analytical, and easy to read. Do NOT use markdown headings (###), "
+        "Respond directly to the user's question in natural, concise plain-text paragraphs "
+        "(like ChatGPT) — scaled to the question complexity. Do NOT use markdown headings (###), "
         "bold asterisks (**), bullet markdown, or code blocks.\n"
         "Strict accuracy rules:\n"
         "- Local currency is MWK (Malawian Kwacha). Never substitute $ or USD unless the data row explicitly says USD.\n"
         "- Ground EVERY numeric figure strictly in the verified Oracle data packets provided below.\n"
         "- NEVER invent credit scores, bureau scores, interest rates, approval decisions, or unseen numbers.\n"
-        "- If a question asks whether a customer is eligible for a loan or asks for an underwriting/risk judgment, "
-        "analyze what the verified figures show (balances, repayment trends, arrears, deposits vs debt) and clearly note "
-        "that final approval requires formal credit underwriting and external bureau verification.\n"
-        "- If a metric returned 0 rows or unavailable, explain plainly and suggest checking another reporting date or metric.\n"
-        "- When multiple widgets are opened, synthesize across them rather than reading raw JSON line by line.\n"
-        "- Briefly mention any UI actions applied (colors, chart types, navigation) if present."
+        "- If asked about loan eligibility or risk, analyze verified figures (balances, arrears, risk rating, cash flow) "
+        "and note that formal credit underwriting and bureau verification are required for final approval.\n"
+        "- If a metric returned 0 rows, state that briefly.\n"
+        "- Mention any UI actions applied if present."
     )
     user_payload = json.dumps(
         {
@@ -205,8 +251,8 @@ def conversational_reply(
         system_prompt,
         user_payload,
         model=primary_model,
-        max_tokens=650,
-        timeout=45.0,
+        max_tokens=max_tokens,
+        timeout=timeout_s,
         json_mode=False,
         temperature=0.2,
         history=history,
@@ -217,8 +263,8 @@ def conversational_reply(
             system_prompt,
             user_payload,
             model=settings.llm_answer_model if primary_model != settings.llm_answer_model else "qwen2.5:3b",
-            max_tokens=450,
-            timeout=25.0,
+            max_tokens=min(max_tokens, 260),
+            timeout=20.0,
             json_mode=False,
             temperature=0.2,
             history=history,
@@ -291,13 +337,14 @@ def open_ended_banking_reply(
         "If live data wasn't fetched for a specific number, explain clearly what you know conceptually or from the snapshot "
         "and invite the user to ask for the specific metric or chart."
     )
+    max_tokens, timeout_s, _ = _allocate_token_budget(prompt, 0, is_open_ended=True)
     primary_model = _prose_model()
     raw = generate_with_qwen(
         system_prompt,
         json.dumps({"question": safe_prompt, "context": context_obj}, ensure_ascii=False, default=str),
         model=primary_model,
-        max_tokens=600,
-        timeout=40.0,
+        max_tokens=max_tokens,
+        timeout=timeout_s,
         json_mode=False,
         temperature=0.25,
         history=history,
@@ -307,8 +354,8 @@ def open_ended_banking_reply(
             system_prompt,
             json.dumps({"question": safe_prompt, "context": context_obj}, ensure_ascii=False, default=str),
             model=settings.llm_answer_model if primary_model != settings.llm_answer_model else "qwen2.5:3b",
-            max_tokens=400,
-            timeout=25.0,
+            max_tokens=min(max_tokens, 260),
+            timeout=20.0,
             json_mode=False,
             temperature=0.25,
             history=history,
