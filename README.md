@@ -12,7 +12,10 @@ A full-stack, pure-monochrome banking intelligence workbench with an **infinite 
 
 ## Quick Setup (Windows — Recommended)
 
-### Option 1: One-Click Setup & Launcher (`setup_and_run.bat`)
+### Option 0: Pure Docker Launcher (`start_docker.bat` — Best for fresh / corporate laptops)
+Double-click **`start_docker.bat`** (runs **`start_docker.ps1`**). It needs **only Docker Desktop** — zero local Python, `psycopg`, Node.js, or `npm` required (avoids Windows Application Control DLL blocks and outdated Node versions completely). It prompts for Oracle credentials if missing in `backend\.env`, starts Postgres (`pgvector`), Redis, Keycloak, Backend (`:8002`), and Frontend (`:3000`, auto-switching to `:3001` if `:3000` is occupied), runs Alembic + pgvector catalog seed inside Docker, prints `/api/health`, and opens the browser.
+
+### Option 1: One-Click Hybrid Setup & Launcher (`setup_and_run.bat`)
 Double-click **`setup_and_run.bat`** (runs **`setup_and_run.ps1`** — transparent, AV-safe, no unsigned binary blocking). It verifies prerequisites (`Python 3.11+`, `uv`, `Node.js 18+`, `npm`, `Docker`, `Ollama`), offers optional `winget` installation, creates `backend/.env` from `.env.example` (never ships passwords), installs Python & Node dependencies, pulls `qwen2.5:7b` and `bge-m3:latest` if missing, starts Postgres (`pgvector` on `:5433`) / Redis (`:6379`) / Keycloak (`:8082`) via Docker Compose, waits for `pg_isready`, runs Alembic migrations + catalog seeding, launches backend (`:8001`) + frontend (`:5173`), checks `/api/health`, and opens your browser.
 
 To run prerequisite checks only:

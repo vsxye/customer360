@@ -113,7 +113,8 @@ if ($oraclePromptCheck) {
                 elseif ($_ -match "^ORACLE_DSN=") { "ORACLE_DSN=$oDsn" }
                 else { $_ }
             }
-            Set-Content -Path (Join-Path $BackendDir ".env") -Value $updated -Encoding UTF8
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllLines((Join-Path $BackendDir ".env"), $updated, $utf8NoBom)
             $oPass = ""
             Write-Host "       [OK] Saved Oracle settings locally to backend\.env (never pushed to git)."
         }
