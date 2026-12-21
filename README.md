@@ -12,15 +12,16 @@ A full-stack, pure-monochrome banking intelligence workbench with an **infinite 
 
 ## Quick Setup (Windows — Recommended)
 
-### Option 0: Pure Docker Launcher (`start_docker.bat` — Best for fresh / corporate laptops)
-Double-click **`start_docker.bat`** (runs **`start_docker.ps1`**). It needs **only Docker Desktop** — zero local Python, `psycopg`, Node.js, or `npm` required (avoids Windows Application Control DLL blocks and outdated Node versions completely). It prompts for Oracle credentials if missing in `backend\.env`, starts Postgres (`pgvector`), Redis, Keycloak, Backend (`:8002`), and Frontend (`:3000`, auto-switching to `:3001` if `:3000` is occupied), runs Alembic + pgvector catalog seed inside Docker, prints `/api/health`, and opens the browser.
+### Option 1: Single Setup & Launcher (`setup_and_run.bat` — Recommended)
+Double-click **`setup_and_run.bat`** (runs **`setup_and_run.ps1`** — transparent, AV-safe, no unsigned binary blocking). It automatically chooses the best mode:
+- **When Docker Desktop is running (default):** Runs the **entire stack in Docker** (`postgres` `:5433`, `redis` `:6379`, `keycloak` `:8082`, `backend` `:8002`, `frontend` `:3000` or `:3001` if `:3000` is occupied by Open WebUI) — zero host Python, `psycopg`, Node.js, or `npm` required (immune to Windows Application Control DLL blocks and outdated Node versions). Prompts for Oracle credentials if blank in `backend\.env`, runs Alembic + pgvector seed inside Docker, prints `/api/health`, and opens the browser.
+- **When Docker Desktop is stopped (or with `-Local`):** Runs local Python (`:8001`) + Vite (`:5173`), checks prerequisites (`Python 3.11+`, `uv`, `Node.js 18+`, `Ollama`), and offers optional `winget` installation.
 
-### Option 1: One-Click Hybrid Setup & Launcher (`setup_and_run.bat`)
-Double-click **`setup_and_run.bat`** (runs **`setup_and_run.ps1`** — transparent, AV-safe, no unsigned binary blocking). It verifies prerequisites (`Python 3.11+`, `uv`, `Node.js 18+`, `npm`, `Docker`, `Ollama`), offers optional `winget` installation, creates `backend/.env` from `.env.example` (never ships passwords), installs Python & Node dependencies, pulls `qwen2.5:7b` and `bge-m3:latest` if missing, starts Postgres (`pgvector` on `:5433`) / Redis (`:6379`) / Keycloak (`:8082`) via Docker Compose, waits for `pg_isready`, runs Alembic migrations + catalog seeding, launches backend (`:8001`) + frontend (`:5173`), checks `/api/health`, and opens your browser.
-
-To run prerequisite checks only:
+Flags:
 ```powershell
-.\setup_and_run.ps1 -CheckOnly
+.\setup_and_run.bat -CheckOnly   # Verify prerequisites only
+.\setup_and_run.bat -Local       # Force local Python (:8001) + Vite (:5173) dev mode
+.\setup_and_run.bat -SkipPrompt  # Skip interactive Oracle credential prompt
 ```
 
 Optional `.exe` source is included at `launcher\Customer360Setup.cs` if you want to compile and code-sign a binary locally:
@@ -76,7 +77,7 @@ Docker serves the frontend on `http://localhost:3000`, backend on `http://127.0.
 ## Team / Manager Access & First-Time Sign-In
 
 1. **Get the repository**: Clone or download ZIP from `https://github.com/vsxye/customer360` (if private, invite the team member under **Settings → Collaborators** — never share GitHub passwords).
-2. **Run setup**: Double-click `setup_and_run.bat`. It creates `backend\.env` from `.env.example`, installs Python/Node packages, pulls `qwen2.5:7b` and `bge-m3:latest`, starts Docker services (`postgres` `:5433`, `redis` `:6379`, `keycloak` `:8082`), migrates & seeds pgvector (skips re-embedding automatically once all 40 rows exist; pass `--force` to refresh), and opens `http://localhost:5173`.
+2. **Run setup**: Double-click **`setup_and_run.bat`** (the single setup file). When Docker Desktop is running, it builds and starts the entire stack in Docker (`postgres` `:5433`, `redis` `:6379`, `keycloak` `:8082`, `backend` `:8002`, `frontend` `:3000` or `:3001` if `:3000` is busy) — no local Python, `psycopg`, or Node.js required. It creates `backend\.env`, prompts for Oracle credentials if blank, checks Ollama models, runs Alembic + pgvector seed (skips re-embedding once all 40 rows exist), prints `/api/health`, and opens the browser. *(Pass `-Local` if you want local Python `:8001` + Vite `:5173`.)*
 3. **Oracle live database credentials**:
    - **Never commit Oracle credentials to git.** Share `ORACLE_USER`, `ORACLE_PASSWORD`, and `ORACLE_DSN` securely out-of-band (or use a dedicated read-only account) and enter them into local `backend\.env`.
    - Requires network/VPN access to the Oracle host (`192.168.0.24:1521/OASDV`). Without Oracle access, click **Open demo** on the lookup page to explore with synthetic data.
@@ -87,8 +88,8 @@ Docker serves the frontend on `http://localhost:3000`, backend on `http://127.0.
    - Go to **Users → Add user** → enter a username/email → **Create**.
    - Open **Credentials → Set password** → toggle **Temporary** **OFF** → **Save**.
    - Open **Role mapping → Assign role** → switch **`Filter by clients`** to **`Filter by realm roles`** → select **`analyst`** (or `executive` / `rm` / `admin`) → **Assign**.
-   - Return to `http://localhost:5173` and click **Sign in** with that account.
-   - *(Local dev option)* Set `AUTH_ENABLED=false` in local `backend\.env` and restart the Backend window to bypass SSO during local testing.
+   - Return to `http://localhost:3000` (or `:3001` / `:5173`) and click **Sign in** with that account.
+   - *(Local dev option)* Set `AUTH_ENABLED=false` in local `backend\.env` and re-run `setup_and_run.bat` to bypass SSO during local testing.
 
 ## Testing & Verification
 
