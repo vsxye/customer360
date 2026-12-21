@@ -65,13 +65,36 @@ if ($hasWinget -and (-not $hasPython -or -not $hasNode -or -not $hasDocker -or -
     }
 }
 
-# Ensure backend/.env exists from .env.example (never ships real credentials)
-$envExample = Join-Path $Root ".env.example"
-$backendEnv = Join-Path $BackendDir ".env"
-if (-not (Test-Path $backendEnv) -and (Test-Path $envExample)) {
-    Copy-Item $envExample $backendEnv
+$oraclePromptCheck = Test-Path (Join-Path $BackendDir ".env")
+if (-not (Test-Path (Join-Path $BackendDir ".env")) -and (Test-Path (Join-Path $Root ".env.example"))) {
+    Copy-Item (Join-Path $Root ".env.example") (Join-Path $BackendDir ".env")
     Write-Host "`n[INFO] Created backend\.env from .env.example."
-    Write-Host "       Fill in ORACLE_USER, ORACLE_PASSWORD, and ORACLE_DSN for live Oracle queries."
+    $oraclePromptCheck = $true
+}
+if ($oraclePromptCheck) {
+    $envLines = Get-Content (Join-Path $BackendDir ".env")
+    $hasOracleUser = ($envLines | Where-Object { $_ -match "^ORACLE_USER=.+" }).Count -gt 0
+    if (-not $hasOracleUser) {
+        Write-Host "`n[INFO] Oracle credentials are not set yet in: $(Join-Path $BackendDir '.env')"
+        $oUser = Read-Host "       Enter ORACLE_USER now (or press Enter to skip and use Demo mode)"
+        if ($oUser) {
+            $oPassSec = Read-Host "       Enter ORACLE_PASSWORD" -AsSecureString
+            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($oPassSec)
+            $oPass = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+            $oDsn = Read-Host "       Enter ORACLE_DSN [192.168.0.24:1521/OASDV]"
+            if (-not $oDsn) { $oDsn = "192.168.0.24:1521/OASDV" }
+            $updated = $envLines | ForEach-Object {
+                if ($_ -match "^ORACLE_USER=") { "ORACLE_USER=$oUser" }
+                elseif ($_ -match "^ORACLE_PASSWORD=") { "ORACLE_PASSWORD=$oPass" }
+                elseif ($_ -match "^ORACLE_DSN=") { "ORACLE_DSN=$oDsn" }
+                else { $_ }
+            }
+            Set-Content -Path (Join-Path $BackendDir ".env") -Value $updated -Encoding UTF8
+            $oPass = ""
+            Write-Host "       [OK] Saved Oracle settings locally to backend\.env (never pushed to git)."
+        }
+    }
 }
 
 # 1. Backend Python dependencies
@@ -101,9 +124,13 @@ if ($hasNpm) {
 # 3. Ollama models
 Write-Host "`n[3/5] Checking Ollama models (qwen2.5:7b, bge-m3:latest)..."
 if ($hasOllama -and (Test-HttpOk "http://127.0.0.1:11434/api/tags" 4)) {
-    $tags = (Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing).Content
-    if ($tags -notmatch "qwen2\.5:7b") { ollama pull qwen2.5:7b }
-    if ($tags -notmatch "bge-m3") { ollama pull bge-m3:latest }
+    try {
+        $tags = (Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing -TimeoutSec 6).Content
+        if ($tags -notmatch "qwen2\.5:7b") { ollama pull qwen2.5:7b }
+        if ($tags -notmatch "bge-m3") { ollama pull bge-m3:latest }
+    } catch {
+        Write-Host "[WARN] Could not query Ollama tags right now; skipping model pull."
+    }
 } else {
     Write-Host "[WARN] Ollama not running on :11434. Start Ollama to enable Qwen & BGE embeddings."
 }
@@ -145,7 +172,7 @@ if ($hasDocker) {
         Write-Host ""
         if (-not $psycopgOk) {
             Write-Host "[INFO] Starting backend inside Docker (bypasses Windows psycopg DLL block cleanly)..."
-            docker compose up -d --build backend
+            docker compose up -d --build --wait backend
             if ($LASTEXITCODE -eq 0) {
                 $useDockerBackend = $true
                 Write-Host "Running database migrations inside Docker backend..."
@@ -184,7 +211,7 @@ if (-not $useDockerBackend) {
 }
 if ($hasNpm) {
     $feCmd = if ($useDockerBackend) {
-        "title Customer 360 Frontend (:5173) && set VITE_API_PROXY_TARGET=http://127.0.0.1:8002 && npm run dev"
+        'title Customer 360 Frontend (:5173) && set "VITE_API_PROXY_TARGET=http://127.0.0.1:8002" && npm run dev'
     } else {
         "title Customer 360 Frontend (:5173) && npm run dev"
     }
