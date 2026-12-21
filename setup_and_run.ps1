@@ -123,11 +123,14 @@ if ($hasDocker) {
         }
         Write-Host ""
         Push-Location $BackendDir
+        Write-Host "Running database migrations (alembic)..."
         if ($hasUv) {
             uv run alembic upgrade head
+            Write-Host "Checking pgvector widget catalog..."
             uv run python -m app.db.seed_catalog
         } else {
             .\.venv\Scripts\python.exe -m alembic upgrade head
+            Write-Host "Checking pgvector widget catalog..."
             .\.venv\Scripts\python.exe -m app.db.seed_catalog
         }
         Pop-Location

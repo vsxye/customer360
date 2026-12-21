@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import QueryCatalogEmbedding
@@ -10,7 +13,15 @@ from app.services.model_service import embed_batch_with_bge
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS, KEYWORD_CATALOG
 
 
-def seed() -> None:
+def seed(*, force: bool = False) -> None:
+    expected = len(KEYWORD_CATALOG)
+    if not force:
+        with SessionLocal() as db:
+            existing = db.execute(select(func.count()).select_from(QueryCatalogEmbedding)).scalar() or 0
+        if existing >= expected:
+            print(f"Catalog already seeded ({existing}/{expected} rows). Skipping re-embedding (pass --force to refresh).", flush=True)
+            return
+
     owners = {}
     for dashboard, ids in DASHBOARD_ALL_WIDGETS.items():
         for wid in ids:
@@ -23,6 +34,7 @@ def seed() -> None:
             "description": f"{title}. Related terms: {', '.join(keywords)}.",
             "sql_template": f"APPROVED_REGISTRY:{widget_id}",
         })
+    print(f"Embedding {len(rows)} catalog rows with Ollama BGE-M3 (first load may take 20-40s)...", flush=True)
     vectors = embed_batch_with_bge([row["description"] for row in rows])
     for row, vector in zip(rows, vectors, strict=True):
         row["embedding"] = vector
@@ -35,8 +47,8 @@ def seed() -> None:
                 for field in ("dashboard_id", "title", "description", "sql_template", "embedding")
             },
         ))
-    print(f"Upserted {len(rows)} catalog rows with {len(vectors[0])}-dimensional BGE embeddings.")
+    print(f"Upserted {len(rows)} catalog rows with {len(vectors[0])}-dimensional BGE embeddings.", flush=True)
 
 
 if __name__ == "__main__":
-    seed()
+    seed(force="--force" in sys.argv[1:])
