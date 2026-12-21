@@ -584,6 +584,16 @@ export default function App() {
       } else if (action.type === 'switch_dashboard' && action.dashboard_id) {
         const target = action.dashboard_id as DashboardId;
         if (DASHBOARD_LIST.some(d => d.id === target)) setDashboardId(target);
+      } else if (action.type === 'set_palette' && action.palette?.length) {
+        const pal = action.palette;
+        setEntries(current =>
+          current.map((e, idx) => ({
+            ...e,
+            colorOverride: pal[idx % pal.length],
+            seriesColors: undefined,
+            chartTypeOverride: e.chartTypeOverride === 'table' ? undefined : e.chartTypeOverride,
+          })),
+        );
       } else if (action.type === 'set_widget_color' || action.type === 'set_all_colors') {
         const hex = action.color;
         if (!hex) continue;

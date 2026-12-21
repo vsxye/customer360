@@ -177,6 +177,28 @@ def _parse_single_clause(
     if not text:
         return actions, False
 
+    # Multi-color palette commands ("give me colored graphs for every widget", "make all charts colorful")
+    if re.search(
+        r"\b(?:colou?red|colou?rful|multicolou?r|multi-colou?r|vibrant|rainbow|distinct\s+colou?rs?|different\s+colou?rs?|add\s+colou?rs?|use\s+colou?rs?|enable\s+colou?rs?)\b",
+        lower,
+    ) and re.search(
+        r"\b(?:graphs?|charts?|widgets?|bars?|lines?|plots?|dashboard|all|every|everything|palette|them)\b",
+        lower,
+    ):
+        wants_all_widgets = bool(
+            re.search(r"\b(?:every\s+widget|all\s+widgets?|every\s+chart|all\s+charts?|every\s+graph|all\s+graphs?|everything)\b", lower)
+            and re.search(r"\b(?:give|show|load|open|generate|create|get|display|make)\b", lower)
+        )
+        palette = ["#2563eb", "#059669", "#d97706", "#dc2626", "#7c3aed", "#0891b2", "#ea580c", "#be123c"]
+        actions.append({
+            "type": "set_palette",
+            "scope": "all",
+            "palette": palette,
+            "load_all": wants_all_widgets,
+            "label": "Applied multi-color palette across all widgets",
+        })
+        return actions, not wants_all_widgets
+
     # Reset colors / back to monochrome
     if re.search(
         r"\b(?:reset|clear|remove|revert)\s+(?:all\s+)?(?:the\s+)?(?:custom\s+)?colou?rs?\b"
@@ -552,4 +574,6 @@ def parse_ui_actions(
     # leave scope="latest" so the frontend applies it to the newly returned widget immediately.
     is_pure = bool(unique_actions) and not remaining
     data_prompt = " and ".join(remaining) if remaining else ""
+    if any(a.get("load_all") for a in unique_actions):
+        return unique_actions, "show everything", False
     return unique_actions, data_prompt, is_pure

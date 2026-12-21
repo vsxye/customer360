@@ -23,6 +23,7 @@ export type UiAction = {
     | 'set_widget_color'
     | 'set_all_colors'
     | 'set_series_color'
+    | 'set_palette'
     | 'reset_colors'
     | 'set_chart_type'
     | 'set_chart_option'
@@ -39,6 +40,8 @@ export type UiAction = {
   target_hint?: string;
   color?: string;
   color_name?: string;
+  palette?: string[];
+  load_all?: boolean;
   series_index?: number;
   option?: keyof ChartDisplayOptions | 'excludeSeries' | 'reset';
   chart_type?: ChartType;

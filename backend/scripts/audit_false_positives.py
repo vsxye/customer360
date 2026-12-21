@@ -87,6 +87,8 @@ MUST_TRIGGER_UI_ACTION: list[tuple[str, str]] = [
     ("straight lines", "set_chart_option"),
     ("enable smooth lines", "set_chart_option"),
     ("make it a pie", "set_chart_type"),
+    ("give me colored graphs for every widget", "set_palette"),
+    ("make all charts colorful", "set_palette"),
 ]
 
 # 3. Legitimate banking questions that MUST NOT be blocked by security/trivia router (false positives!)
