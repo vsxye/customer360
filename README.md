@@ -70,6 +70,23 @@ docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog
 ```
 Docker serves the frontend on `http://localhost:3000`, backend on `http://127.0.0.1:8002`, and Keycloak on `http://localhost:8082`.
 
+## Team / Manager Access & First-Time Sign-In
+
+1. **Get the repository**: Clone or download ZIP from `https://github.com/vsxye/customer360` (if private, invite the team member under **Settings → Collaborators** — never share GitHub passwords).
+2. **Run setup**: Double-click `setup_and_run.bat`. It creates `backend\.env` from `.env.example`, installs Python/Node packages, pulls `qwen2.5:7b` and `bge-m3:latest`, starts Docker services (`postgres` `:5433`, `redis` `:6379`, `keycloak` `:8082`), migrates & seeds pgvector (skips re-embedding automatically once all 40 rows exist; pass `--force` to refresh), and opens `http://localhost:5173`.
+3. **Oracle live database credentials**:
+   - **Never commit Oracle credentials to git.** Share `ORACLE_USER`, `ORACLE_PASSWORD`, and `ORACLE_DSN` securely out-of-band (or use a dedicated read-only account) and enter them into local `backend\.env`.
+   - Requires network/VPN access to the Oracle host (`192.168.0.24:1521/OASDV`). Without Oracle access, click **Open demo** on the lookup page to explore with synthetic data.
+4. **Keycloak SSO sign-in (local per machine)**:
+   - Keycloak runs inside each machine's own Docker container, so users created on one laptop do not exist on another.
+   - Open `http://localhost:8082/admin` and sign in with the local bootstrap credentials (`admin` / `admin` unless changed in `.env`).
+   - Switch the top-left realm dropdown from **master** to **`banking`**.
+   - Go to **Users → Add user** → enter a username/email → **Create**.
+   - Open **Credentials → Set password** → toggle **Temporary** **OFF** → **Save**.
+   - Open **Role mapping → Assign role** → switch **`Filter by clients`** to **`Filter by realm roles`** → select **`analyst`** (or `executive` / `rm` / `admin`) → **Assign**.
+   - Return to `http://localhost:5173` and click **Sign in** with that account.
+   - *(Local dev option)* Set `AUTH_ENABLED=false` in local `backend\.env` and restart the Backend window to bypass SSO during local testing.
+
 ## Testing & Verification
 
 ```powershell
