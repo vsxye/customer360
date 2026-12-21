@@ -32,6 +32,22 @@ def _lookup_branch_name(branch_code: str | None) -> str | None:
         return None
 
 
+def _lookup_nbs_risk_rating(cust_no: str) -> str | None:
+    if not cust_no or not is_oracle_configured():
+        return None
+    try:
+        rows = execute_readonly_query(
+            "SELECT MAX(risk_rating) AS risk_rating FROM dtmas_cif_details_fcubs_nbs WHERE cust_no = :cust_no",
+            params={"cust_no": cust_no},
+            timeout_ms=4000,
+            max_rows=1,
+        )
+        val = rows[0].get("risk_rating") if rows else None
+        return str(val).strip() if val else None
+    except Exception:
+        return None
+
+
 def _tenure_years(created_raw: Any, as_of: date) -> int | None:
     if not created_raw:
         return None
@@ -68,6 +84,9 @@ def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:
         bname = _lookup_branch_name(str(profile_row["cif_branch"]))
         if bname:
             profile_row["branch_name"] = bname
+    risk_rating = _lookup_nbs_risk_rating(cust_no) if live else None
+    if profile_row and risk_rating and not profile_row.get("risk_profile"):
+        profile_row["risk_rating"] = risk_rating
 
     # Compute verified YTD revenue summary from CUSTOMER_REVENUE rows
     credit_int = sum(float(r.get("credit_interest_snapshot_lcy") or 0) for r in revenue.get("rows", []))
@@ -120,6 +139,7 @@ def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:
             "loans_count": len(loans.get("rows", [])),
             "delinquent_count": len(delinquency.get("rows", [])),
             "tenure_years": _tenure_years(profile_row.get("cif_creation_date") if profile_row else None, as_of),
+            "risk_rating": risk_rating,
         },
         "message": None if live else profile.get("message"),
     }

@@ -140,6 +140,13 @@ def _summarize_dataset_for_llm(wid: str, dataset: dict[str, Any]) -> dict[str, A
     }
 
 
+def _prose_model() -> str:
+    """Never use a tiny router-only fine-tune to generate conversational prose answers."""
+    if "router" in settings.llm_model.lower():
+        return settings.llm_answer_model if "router" not in settings.llm_answer_model.lower() else "qwen2.5:7b"
+    return settings.llm_model
+
+
 def conversational_reply(
     prompt: str,
     datasets: dict[str, dict[str, Any]],
@@ -147,6 +154,7 @@ def conversational_reply(
     history: list[dict[str, str]] | None = None,
     ui_actions: list[dict[str, Any]] | None = None,
     dashboard_id: str = "customer-360",
+    customer_context: dict[str, Any] | None = None,
 ) -> tuple[str, bool]:
     """Produce a grounded, human-like ChatGPT-style answer over live Oracle datasets."""
     facts = [_fact(dataset, prompt) for dataset in datasets.values()]
@@ -184,6 +192,7 @@ def conversational_reply(
             "dashboard": dashboard_id,
             "question": safe_prompt,
             "ui_actions_applied": action_note or None,
+            "customer_snapshot": customer_context or None,
             "verified_oracle_data": packets,
             "key_facts": grounding,
         },
@@ -191,10 +200,11 @@ def conversational_reply(
         default=str,
     )
 
+    primary_model = _prose_model()
     raw = generate_with_qwen(
         system_prompt,
         user_payload,
-        model=settings.llm_model,
+        model=primary_model,
         max_tokens=650,
         timeout=45.0,
         json_mode=False,
@@ -203,11 +213,10 @@ def conversational_reply(
     )
 
     if not raw:
-        # Try fast secondary answer model before deterministic fallback
         raw = generate_with_qwen(
             system_prompt,
             user_payload,
-            model=settings.llm_answer_model,
+            model=settings.llm_answer_model if primary_model != settings.llm_answer_model else "qwen2.5:3b",
             max_tokens=450,
             timeout=25.0,
             json_mode=False,
@@ -282,10 +291,11 @@ def open_ended_banking_reply(
         "If live data wasn't fetched for a specific number, explain clearly what you know conceptually or from the snapshot "
         "and invite the user to ask for the specific metric or chart."
     )
+    primary_model = _prose_model()
     raw = generate_with_qwen(
         system_prompt,
         json.dumps({"question": safe_prompt, "context": context_obj}, ensure_ascii=False, default=str),
-        model=settings.llm_model,
+        model=primary_model,
         max_tokens=600,
         timeout=40.0,
         json_mode=False,
@@ -296,7 +306,7 @@ def open_ended_banking_reply(
         raw = generate_with_qwen(
             system_prompt,
             json.dumps({"question": safe_prompt, "context": context_obj}, ensure_ascii=False, default=str),
-            model=settings.llm_answer_model,
+            model=settings.llm_answer_model if primary_model != settings.llm_answer_model else "qwen2.5:3b",
             max_tokens=400,
             timeout=25.0,
             json_mode=False,

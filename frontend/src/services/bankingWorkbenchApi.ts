@@ -99,6 +99,7 @@ export type CustomerSummaryResponse = {
     loans_count?: number;
     delinquent_count?: number;
     tenure_years?: number | null;
+    risk_rating?: string | null;
   };
   message?: string | null;
 };

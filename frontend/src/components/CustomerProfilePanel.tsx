@@ -80,7 +80,7 @@ function initialsOf(name: string): string {
   return parts.length === 1 ? parts[0].slice(0, 2).toUpperCase() : (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-function CreditGauge({ score }: { score: number | null }) {
+function CreditGauge({ score, riskRating }: { score: number | null; riskRating?: string | null }) {
   const radius = 19;
   const circ = 2 * Math.PI * radius;
   const pct = score !== null ? Math.max(0, Math.min(1, score / 850)) : 0;
@@ -93,8 +93,8 @@ function CreditGauge({ score }: { score: number | null }) {
         )}
       </svg>
       <div>
-        <strong className="mono">{score !== null ? Math.round(score) : '—'}</strong>
-        <span>{score !== null ? 'of 850' : 'Unverified'}</span>
+        <strong className="mono">{score !== null ? Math.round(score) : riskRating ? `${riskRating}` : '—'}</strong>
+        <span>{score !== null ? 'of 850' : riskRating ? 'Risk · no bureau score' : 'No bureau score'}</span>
       </div>
     </div>
   );
@@ -103,21 +103,25 @@ function CreditGauge({ score }: { score: number | null }) {
 export function CustomerProfilePanel({ customer, masked }: { customer: Customer; masked: boolean }) {
   const [summary, setSummary] = useState<CustomerSummaryResponse | null>(null);
   const [loading, setLoading] = useState(!customer.demo);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (customer.demo) {
       setLoading(false);
+      setLoadError(false);
       return;
     }
     const controller = new AbortController();
     setLoading(true);
+    setLoadError(false);
     const path =
       '/customers/' +
       encodeURIComponent(customer.cif) +
       '/summary?as_of_date=' +
       encodeURIComponent(customer.date);
     void fetchJson<CustomerSummaryResponse>(path, {
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]),
     })
       .then(result => {
         if (!controller.signal.aborted) {
@@ -126,10 +130,13 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoadError(true);
+          setLoading(false);
+        }
       });
     return () => controller.abort();
-  }, [customer.cif, customer.date, customer.demo]);
+  }, [customer.cif, customer.date, customer.demo, attempt]);
 
   const demo = SAMPLE_CUSTOMERS[0];
   const profile = summary?.profile ?? null;
@@ -153,6 +160,7 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
     : profile?.credit_rating !== null && profile?.credit_rating !== undefined && !Number.isNaN(Number(profile.credit_rating))
       ? Number(profile.credit_rating)
       : null;
+  const riskRating = customer.demo ? null : (metrics?.risk_rating ?? (profile?.risk_rating ? String(profile.risk_rating) : null));
 
   const depositsVal = customer.demo ? 2_960_000 : (metrics?.deposits_total ?? null);
   const loansVal = customer.demo ? 2_920_000 : (metrics?.loans_total ?? null);
@@ -238,7 +246,7 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
         <div className="profile-summary-tiles">
           <div className="summary-tile">
             <span className="tile-label">Credit score</span>
-            <CreditGauge score={rawCredit} />
+            <CreditGauge score={rawCredit} riskRating={riskRating} />
           </div>
           <div className="summary-tile">
             <span className="tile-label">KYC status</span>
@@ -248,7 +256,11 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
           <div className="summary-tile">
             <span className="tile-label">Tenure</span>
             <strong className="tile-value mono">{tenureYears !== null ? `${tenureYears} yrs` : '—'}</strong>
-            <span className="tile-sub mono">{productsCount} products · {activeCount} active</span>
+            <span className="tile-sub mono">
+              {loadError ? (
+                <button type="button" className="link-button" onClick={() => setAttempt(v => v + 1)}>Retry live data</button>
+              ) : `${productsCount} products · ${activeCount} active`}
+            </span>
           </div>
         </div>
       </div>

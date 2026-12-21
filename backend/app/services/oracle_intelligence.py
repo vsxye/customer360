@@ -359,10 +359,11 @@ def answer_with_dynamic_sql(
         f"{schema_text}\n\n"
         f"User question: {prompt[:600]}"
     )
+    sql_model = settings.llm_answer_model if "router" in settings.llm_model.lower() and "router" not in settings.llm_answer_model.lower() else ("qwen2.5:7b" if "router" in settings.llm_model.lower() else settings.llm_model)
     raw = generate_with_qwen(
         SQL_GEN_SYSTEM,
         user_payload,
-        model=settings.llm_model,
+        model=sql_model,
         max_tokens=420,
         timeout=35.0,
         json_mode=True,

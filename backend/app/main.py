@@ -327,6 +327,34 @@ def create_app() -> Flask:
                     detail=sql_err[:140],
                 ))
 
+        customer_context: dict | None = None
+        if not demo_mode and not body.demo and is_oracle_configured() and not pure_ui_command:
+            try:
+                from app.services.customer_summary import fetch_customer_summary
+
+                cs = fetch_customer_summary(body.cif, reporting_date.isoformat())
+                prof = cs.get("profile") or {}
+                m = cs.get("metrics") or {}
+                customer_context = {
+                    "segment": prof.get("business_segment"),
+                    "branch": prof.get("branch_name") or prof.get("cif_branch"),
+                    "kyc_status": "Verified" if str(prof.get("kyc_details") or "").upper() == "V" else prof.get("kyc_details"),
+                    "credit_bureau_score_in_oracle": prof.get("credit_rating"),
+                    "risk_rating": m.get("risk_rating") or prof.get("risk_rating") or prof.get("risk_profile"),
+                    "tenure_years": m.get("tenure_years"),
+                    "deposits_total_lcy": m.get("deposits_total"),
+                    "loans_total_lcy": m.get("loans_total"),
+                    "net_position_lcy": m.get("net_position"),
+                    "revenue_ytd_lcy": m.get("total_revenue"),
+                    "net_cash_flow_ytd_lcy": m.get("net_cash_flow"),
+                    "products_count": m.get("products_count"),
+                    "accounts_count": m.get("accounts_count"),
+                    "loans_count": m.get("loans_count"),
+                    "delinquent_loans_count": m.get("delinquent_count"),
+                }
+            except Exception:
+                customer_context = None
+
         if pure_ui_command and ui_actions:
             summary = format_ui_action_summary(ui_actions)
             used_fallback = False
@@ -343,6 +371,7 @@ def create_app() -> Flask:
                 history=body.conversation_history,
                 ui_actions=ui_actions,
                 dashboard_id=body.dashboard_id,
+                customer_context=customer_context,
             )
             trace.append(LangGraphStep(
                 node="answer", status="ok",
@@ -368,6 +397,7 @@ def create_app() -> Flask:
                 body.cif,
                 reporting_date.isoformat(),
                 history=body.conversation_history,
+                customer_context=customer_context,
                 schema_context=schema_ctx,
             )
             if ui_actions:

@@ -58,6 +58,7 @@ services:
       HOST: 0.0.0.0
       PORT: "8000"
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-qwen2.5:7b}
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://host.docker.internal:11434/api/embed}
       KEYCLOAK_SERVER_METADATA_URL: ${KEYCLOAK_SERVER_METADATA_URL:-http://keycloak:8080/realms/banking/.well-known/openid-configuration}
     ports:
