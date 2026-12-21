@@ -151,8 +151,17 @@ namespace Customer360Launcher
                 int dockerExit = RunInteractive("docker", "compose up -d postgres redis keycloak", root);
                 if (dockerExit == 0)
                 {
-                    Console.WriteLine("Waiting 6 seconds for Postgres readiness...");
-                    Thread.Sleep(6000);
+                    Console.Write("Waiting for Postgres readiness");
+                    for (int w = 0; w < 20; w++)
+                    {
+                        if (HasCommand("docker", "compose exec -T postgres pg_isready -U banking -d banking_ai", root))
+                        {
+                            break;
+                        }
+                        Console.Write(".");
+                        Thread.Sleep(1000);
+                    }
+                    Console.WriteLine();
                     if (hasUv)
                     {
                         RunInteractive("uv", "run alembic upgrade head", backendDir);
@@ -241,7 +250,7 @@ namespace Customer360Launcher
             Console.WriteLine(string.Format("  [{0}] {1}", ok ? "OK" : "MISSING", label));
         }
 
-        static bool HasCommand(string file, string args)
+        static bool HasCommand(string file, string args, string cwd = null)
         {
             try
             {
@@ -250,6 +259,7 @@ namespace Customer360Launcher
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
+                if (!string.IsNullOrEmpty(cwd)) psi.WorkingDirectory = cwd;
                 using (Process p = Process.Start(psi))
                 {
                     if (p == null) return false;
