@@ -21,5 +21,6 @@ frontend/dist/
 .vscode/
 .idea/
 *.log
+*.exe
 Thumbs.db
 .DS_Store

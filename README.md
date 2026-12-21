@@ -12,10 +12,15 @@ A full-stack, pure-monochrome banking intelligence workbench with an **infinite 
 
 ## Quick Setup (Windows — Recommended)
 
-### Option 1: One-Click Setup & Launcher (`.exe` or `.bat`)
-Double-click **`Customer360Setup.exe`** (or **`setup_and_run.bat`**). It verifies prerequisites (`Python 3.11+`, `uv`, `Node.js 18+`, `npm`, `Docker`, `Ollama`), offers optional `winget` installation, creates `backend/.env` from `.env.example`, installs Python & Node dependencies, pulls `qwen2.5:7b` and `bge-m3:latest` if missing, starts Postgres (pgvector) / Redis / Keycloak via Docker Compose, runs Alembic migrations + catalog seeding, launches backend (`:8001`) + frontend (`:5173`), and opens your browser.
+### Option 1: One-Click Setup & Launcher (`setup_and_run.bat`)
+Double-click **`setup_and_run.bat`** (runs **`setup_and_run.ps1`** — transparent, AV-safe, no unsigned binary blocking). It verifies prerequisites (`Python 3.11+`, `uv`, `Node.js 18+`, `npm`, `Docker`, `Ollama`), offers optional `winget` installation, creates `backend/.env` from `.env.example` (never ships passwords), installs Python & Node dependencies, pulls `qwen2.5:7b` and `bge-m3:latest` if missing, starts Postgres (`pgvector` on `:5433`) / Redis (`:6379`) / Keycloak (`:8082`) via Docker Compose, waits for `pg_isready`, runs Alembic migrations + catalog seeding, launches backend (`:8001`) + frontend (`:5173`), checks `/api/health`, and opens your browser.
 
-To rebuild `Customer360Setup.exe` from source (`launcher/Customer360Setup.cs`):
+To run prerequisite checks only:
+```powershell
+.\setup_and_run.ps1 -CheckOnly
+```
+
+Optional `.exe` source is included at `launcher\Customer360Setup.cs` if you want to compile and code-sign a binary locally:
 ```powershell
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:exe /out:Customer360Setup.exe launcher\Customer360Setup.cs
 ```
