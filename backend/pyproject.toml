@@ -1,0 +1,42 @@
+[project]
+name = "banking-ai-backend"
+version = "0.1.0"
+description = "Flask + Keycloak(Authlib) + LangGraph + Qwen2.5-7B + BGE + Postgres/pgvector + Oracle Thin + Redis backend"
+requires-python = ">=3.11"
+dependencies = [
+    "flask>=3.1.0",
+    "flask-cors>=5.0.0",
+    "authlib>=1.3.2",
+    "httpx>=0.28.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.7.0",
+    "psycopg[binary]>=3.2.3",
+    "sqlalchemy>=2.0.36",
+    "alembic>=1.14.0",
+    "pgvector>=0.3.6",
+    "oracledb>=2.5.0",
+    "redis>=5.2.1",
+    "langgraph>=0.2.60",
+    "langgraph-checkpoint>=2.0.10",
+    "langgraph-checkpoint-postgres>=2.0.10",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.8.4",
+    "pytest>=8.3.4",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

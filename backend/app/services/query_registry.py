@@ -1,0 +1,315 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from app.services.dashboard_queries import DASHBOARD_METRICS
+
+
+@dataclass(frozen=True)
+class ApprovedQuerySpec:
+    name: str
+    required_params: tuple[str, ...]
+    timeout_seconds: int
+    max_rows: int
+    scope: str  # "customer" | "account"
+    description: str
+    sql: str
+
+
+APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
+    "ACCOUNT_CUSTOMER": ApprovedQuerySpec(
+        name="ACCOUNT_CUSTOMER",
+        required_params=("account_no",),
+        timeout_seconds=5,
+        max_rows=2,
+        scope="account",
+        description="Resolve a deposit or loan account to its unique customer number.",
+        sql="""
+            SELECT cust_no FROM tvmas_account_products WHERE account_no = :account_no
+            UNION
+            SELECT cust_no FROM tvmas_account_products_loans WHERE account_no = :account_no
+        """,
+    ),
+    "RECENT_CASH_FLOW": ApprovedQuerySpec(
+        name="RECENT_CASH_FLOW",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=8,
+        max_rows=30,
+        scope="customer",
+        description="Daily local-currency credits and debits over the 30 days ending on the selected date.",
+        sql="""
+            SELECT TRUNC(atn.exec_date) AS transaction_date,
+                   SUM(CASE WHEN atn.drcr_ind = 'C' THEN atn.lcy_amount ELSE 0 END) AS inflow,
+                   SUM(CASE WHEN atn.drcr_ind = 'D' THEN atn.lcy_amount ELSE 0 END) AS outflow
+            FROM ftmas_atn_balance_fcubs atn
+            WHERE atn.related_customer = :cust_no
+              AND atn.exec_date >= :exec_date - 29
+              AND atn.exec_date < :exec_date + 1
+            GROUP BY TRUNC(atn.exec_date)
+            ORDER BY transaction_date DESC
+        """,
+    ),
+    "CUSTOMER_PROFILE": ApprovedQuerySpec(
+        name="CUSTOMER_PROFILE",
+        required_params=("cust_no",),
+        timeout_seconds=5,
+        max_rows=1,
+        scope="customer",
+        description="Customer identity, contact, KYC, risk profile, and credit rating from dtmas_cif_details.",
+        sql="""
+            SELECT
+                cif.cust_name,
+                cif.cust_no,
+                cif.per_sex,
+                cif.per_passport_no,
+                cif.per_mobile_number,
+                cif.per_e_mail,
+                cif.hometelephone,
+                cif.per_dt_of_birth,
+                cif.kyc_details,
+                cif.cust_type,
+                cif.checker_dt_stamp AS cif_creation_date,
+                cif.business_segment,
+                cif.risk_profile,
+                cif.credit_rating,
+                cif.cif_branch,
+                cif.rm_id,
+                cif.relationship_mngr,
+                cif.per_national_id,
+                cif.ppt_exp_date
+            FROM dtmas_cif_details cif
+            WHERE cif.cust_no = :cust_no
+        """,
+    ),
+    "TOTAL_ASSETS": ApprovedQuerySpec(
+        name="TOTAL_ASSETS",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=5,
+        max_rows=1,
+        scope="customer",
+        description="Total deposit/CASA balance (LCY) as of the selected date.",
+        sql="""
+            SELECT SUM(cas.ACC_CURRENT_BAL_LCY) AS total_assets
+            FROM TVMAS_CAS_DETAILS cas
+            WHERE cas.CIF_NO = :cust_no
+              AND cas.EXEC_DATE = :exec_date
+        """,
+    ),
+    "TOTAL_LIABILITIES": ApprovedQuerySpec(
+        name="TOTAL_LIABILITIES",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=5,
+        max_rows=1,
+        scope="customer",
+        description="Total active loan outstanding balance as of the selected date.",
+        sql="""
+            SELECT SUM(TOTAL_OUTSTANDING) AS total_liabilities
+            FROM TVMAS_CL_DETAILS
+            WHERE CIF_ID = :cust_no
+              AND LON_STATUS = 'A'
+              AND EXEC_DATE = :exec_date
+        """,
+    ),
+    "ACCOUNT_SUMMARY": ApprovedQuerySpec(
+        name="ACCOUNT_SUMMARY",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=8,
+        max_rows=100,
+        scope="customer",
+        description="Deposit, savings, and current accounts with ACY/LCY balances.",
+        sql="""
+            SELECT DISTINCT
+                x.account_no,
+                x.product,
+                x.product_category,
+                x.open_date,
+                y.ACC_CURRENT_BAL_ACY,
+                y.ACC_CURRENT_BAL_LCY
+            FROM tvmas_account_products x
+            JOIN tvmas_cas_details y
+              ON x.account_no = y.CIF_ACC_NUM
+            WHERE x.cust_no = :cust_no
+              AND y.exec_date = :exec_date
+        """,
+    ),
+    "LOAN_SUMMARY": ApprovedQuerySpec(
+        name="LOAN_SUMMARY",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=8,
+        max_rows=100,
+        scope="customer",
+        description="Loan accounts with principal, interest, and arrears breakdown.",
+        sql="""
+            SELECT
+                x.account_no,
+                x.product,
+                x.product_category,
+                x.open_date,
+                y.total_outstanding,
+                y.principal_outstanding,
+                y.interest_outstanding,
+                y.interest_arr,
+                y.principal_arr,
+                y.total_arr
+            FROM tvmas_account_products_loans x
+            JOIN tvmas_cl_details y
+              ON x.account_no = y.LON_ACC_NO
+            WHERE x.cust_no = :cust_no
+              AND y.exec_date = :exec_date
+        """,
+    ),
+    "DEPOSIT_HISTORY": ApprovedQuerySpec(
+        name="DEPOSIT_HISTORY",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=10,
+        max_rows=360,
+        scope="account",
+        description="Latest available closing balance per account per month.",
+        sql="""
+            SELECT t.CIF_ACC_NUM, EXTRACT(YEAR FROM t.calendar_date) AS year,
+                   EXTRACT(MONTH FROM t.calendar_date) AS month,
+                   t.calendar_date, t.ACC_CURRENT_BAL_LCY
+            FROM (
+                SELECT c.CIF_ACC_NUM, d.calendar_date, c.ACC_CURRENT_BAL_LCY,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY c.CIF_ACC_NUM,
+                                        EXTRACT(YEAR FROM d.calendar_date),
+                                        EXTRACT(MONTH FROM d.calendar_date)
+                           ORDER BY d.calendar_date DESC
+                       ) AS rn
+                FROM TVMAS_CAS_DETAILS c
+                JOIN DTMAS_TIME_SERIES d ON c.EXEC_DATE = d.CALENDAR_DATE
+                WHERE c.CIF_NO = :cust_no
+                  AND c.acc_type = 'Y'
+                  AND d.calendar_date <= :exec_date
+            ) t
+            WHERE t.rn = 1
+            ORDER BY t.CIF_ACC_NUM, year, month
+        """,
+    ),
+    "INFLOW_OUTFLOW": ApprovedQuerySpec(
+        name="INFLOW_OUTFLOW",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=10,
+        max_rows=120,
+        scope="customer",
+        description="Monthly credit inflows vs debit outflows.",
+        sql="""
+            SELECT
+                SUM(CASE WHEN atn.DRCR_IND = 'C' THEN atn.LCY_AMOUNT ELSE 0 END) AS inflow,
+                SUM(CASE WHEN atn.DRCR_IND = 'D' THEN atn.LCY_AMOUNT ELSE 0 END) AS outflow,
+                dt.cal_month,
+                dt.cal_year
+            FROM ftmas_atn_balance_fcubs atn
+            JOIN dtmas_time_series dt ON atn.exec_date = dt.calendar_date
+            WHERE atn.related_customer = :cust_no
+              AND atn.exec_date < :exec_date + 1
+            GROUP BY dt.cal_month, dt.cal_year
+            ORDER BY dt.cal_year DESC, MAX(dt.calendar_date) DESC
+        """,
+    ),
+    "DELINQUENCY_HISTORY": ApprovedQuerySpec(
+        name="DELINQUENCY_HISTORY",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=8,
+        max_rows=100,
+        scope="customer",
+        description="Delinquent loans where OD_DAYS > 0 as of selected date.",
+        sql="""
+            SELECT lon_acc_no, exec_date, NVL(od_days, 0) AS od_days,
+                   principal_arr, interest_arr, total_arr
+            FROM tvmas_cl_details
+            WHERE exec_date = :exec_date
+              AND od_days > 0
+              AND cif_id = :cust_no
+        """,
+    ),
+    "CROSS_BORDER_TRANSACTIONS": ApprovedQuerySpec(
+        name="CROSS_BORDER_TRANSACTIONS",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=8,
+        max_rows=200,
+        scope="customer",
+        description="Cross-border transfers filtered by approved network codes.",
+        sql="""
+            SELECT ft.TXN_REF_NO, ft.TXN_BRANCH, ft.TRANSFER_CCY,
+                   ft.TRANSFER_AMT, ft.NETWORK_CODE, dt.calendar_date,
+                   cif.business_segment
+            FROM ftmas_ft_fund_transfer_fcubs ft
+            JOIN dtmas_time_series dt ON ft.EXEC_DATE = dt.calendar_date
+            JOIN dtmas_cif_details_fcubs cif ON ft.CUSTOMER_NO = cif.CUST_NO
+            WHERE cif.cust_no = :cust_no
+              AND ft.network_code IN ('XCROSS_TRANSFER', 'XCROSS_MT', 'XCR_TRANSFER_IN', 'XCROSS_FC_TRF')
+              AND ft.exec_date = :exec_date
+        """,
+    ),
+    "TRANSACTION_CHANNELS": ApprovedQuerySpec(
+        name="TRANSACTION_CHANNELS",
+        required_params=("cust_no", "year", "exec_date"),
+        timeout_seconds=8,
+        max_rows=200,
+        scope="customer",
+        description="Channel-level transaction count and transfer amount by month.",
+        sql="""
+            SELECT x.cust_no, x.ACCESS_CHANNEL, x.debit_Ac_no,
+                   SUM(x.TRANSFER_AMT) AS transfer_amount,
+                   COUNT(x.TRN_REF_NO) AS transaction_count,
+                   y.cal_month
+            FROM tvmas_transaction_channel x
+            JOIN dtmas_time_series y ON x.trn_dt = y.calendar_date
+            WHERE x.cust_no = :cust_no
+              AND y.cal_year = :year
+              AND x.trn_dt < :exec_date + 1
+            GROUP BY x.cust_no, x.ACCESS_CHANNEL, x.debit_Ac_no, y.cal_month
+            ORDER BY y.cal_month
+        """,
+    ),
+    "CREDIT_UTILISATION": ApprovedQuerySpec(
+        name="CREDIT_UTILISATION",
+        required_params=("cust_no", "exec_date"),
+        timeout_seconds=8,
+        max_rows=50,
+        scope="customer",
+        description="ELCM facility total limit, used limit, and utilisation %.",
+        sql="""
+            SELECT A.CIF_ID,
+                   B.LIMIT_AMT AS TOTAL_LIMIT,
+                   B.LIMIT_UTILISATION AS USED_LIMIT,
+                   (NVL(B.LIMIT_UTILISATION, 0) / NULLIF(NVL(B.LIMIT_AMT, 0), 0)) * 100 AS UTILISATION_PERCENT,
+                   'ELCM' AS MODULE,
+                   B.EXEC_DATE
+            FROM DTMAS_ELCM_FACILITY_FCUBS A
+            JOIN FTMAS_ELCM_FACILITY_FCUBS B ON A.LIAB_NO = B.LIAB_NO
+            WHERE B.EXEC_DATE = :exec_date
+              AND A.CIF_ID = :cust_no
+        """,
+    ),
+}
+
+APPROVED_QUERY_REGISTRY.update(
+    {
+        metric.tool: ApprovedQuerySpec(
+            name=metric.tool,
+            required_params=metric.binds,
+            timeout_seconds=25,
+            max_rows=metric.row_limit,
+            scope=metric.scope,
+            description=metric.description,
+            sql=metric.sql,
+        )
+        for metric in DASHBOARD_METRICS.values()
+    }
+)
+
+profile = APPROVED_QUERY_REGISTRY["CUSTOMER_PROFILE"]
+APPROVED_QUERY_REGISTRY["CUSTOMER_PROFILE_FCUBS"] = ApprovedQuerySpec(
+    name="CUSTOMER_PROFILE_FCUBS",
+    required_params=profile.required_params,
+    timeout_seconds=profile.timeout_seconds,
+    max_rows=profile.max_rows,
+    scope=profile.scope,
+    description="Customer profile from the Flexcube customer dimension when the secondary profile feed has no match.",
+    sql=profile.sql.replace("FROM dtmas_cif_details cif", "FROM dtmas_cif_details_fcubs cif").replace(
+        "cif.checker_dt_stamp AS cif_creation_date", "cif.cif_creation_date",
+    ) + " ORDER BY cif.checker_dt_stamp DESC NULLS LAST, cif.mod_no DESC NULLS LAST",
+)

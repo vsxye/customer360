@@ -1,0 +1,36 @@
+{
+  "realm": "banking",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      { "name": "analyst", "description": "Standard Customer 360 analyst access" },
+      { "name": "rm", "description": "Relationship Manager portfolio access" },
+      { "name": "executive", "description": "CEO/CFO/HOB executive dashboard access" },
+      { "name": "admin", "description": "Platform administrator" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "banking-dashboard",
+      "name": "Customer 360 Banking Intelligence Suite",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:8001/api/auth/callback",
+        "http://127.0.0.1:8001/api/auth/callback",
+        "http://localhost:5173/*",
+        "http://localhost:3000/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "http://localhost:3000",
+        "http://localhost:8001",
+        "http://127.0.0.1:8001"
+      ]
+    }
+  ]
+}

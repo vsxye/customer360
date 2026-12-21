@@ -1,0 +1,1372 @@
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUp,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
+  ChevronDown,
+  Landmark,
+  Layers3,
+  LayoutGrid,
+  Megaphone,
+  MessageCircle,
+  Network,
+  PanelLeft,
+  PanelLeftClose,
+  PanelRightClose,
+  RotateCcw,
+  ShieldCheck,
+  UsersRound,
+} from 'lucide-react';
+import { CustomerCard, type Customer } from './components/CustomerCard';
+import { CustomerProfilePanel } from './components/CustomerProfilePanel';
+import { LegalModal, type LegalDocType } from './components/LegalModal';
+import { WidgetBoard, type Pos, type Size } from './components/WidgetBoard';
+import { DASHBOARD_LIST, SAMPLE_CUSTOMERS, getWidgetTemplates } from './data/mockBankingData';
+import type { ChartDisplayOptions, ChartType, DashboardId } from './types/dashboard';
+import {
+  fetchJson,
+  formatValue,
+  humanize,
+  makeChart,
+  type Dataset,
+  type Metric,
+  type QueryResult,
+  type UiAction,
+} from './services/bankingWorkbenchApi';
+
+const TEMPLATES = getWidgetTemplates();
+const EChartView = lazy(() => import('./components/EChartView').then(module => ({ default: module.EChartView })));
+const DEMO = SAMPLE_CUSTOMERS[0];
+const DEMO_DATE = DEMO.asOfDate;
+const LABELS = { 'oracle-thin': 'Oracle', demo: 'Demo', unavailable: 'Unavailable', unsupported: 'Unavailable', partial: 'Partial' };
+
+type Entry = Dataset & {
+  id: string;
+  tile: string;
+  dashboardId: DashboardId;
+  colorOverride?: string;
+  seriesColors?: Record<number, string>;
+  chartTypeOverride?: ChartType;
+  displayOptions?: ChartDisplayOptions;
+  forceFull?: boolean;
+};
+
+const QUICK_COLORS = [
+  { label: 'Mono', value: '' },
+  { label: 'Red', value: '#dc2626' },
+  { label: 'Blue', value: '#2563eb' },
+  { label: 'Emerald', value: '#059669' },
+  { label: 'Amber', value: '#d97706' },
+  { label: 'Purple', value: '#7c3aed' },
+];
+
+type Turn = { actor: 'You' | 'Assistant'; text: string; mode?: string };
+type HealthState = { oracle: boolean | null; postgres: boolean; redis: boolean; llm: string };
+
+const compactViewport = '(max-width: 959px)';
+const DASHBOARD_ICONS = [
+  UsersRound,
+  ChartNoAxesCombined,
+  Landmark,
+  BriefcaseBusiness,
+  Layers3,
+  Megaphone,
+  ShieldCheck,
+  Network,
+];
+
+function tileDimensions(entry: Entry) {
+  const fields = Object.keys(entry.rows[0] ?? {}).length;
+  const compact = entry.rows.length <= 1 && entry.view !== 'bar' && entry.view !== 'line';
+  const wide = entry.forceFull || (!compact && (fields >= 6 || entry.rows.length > 10 || entry.view === 'line'));
+  return { wide, height: compact ? 260 : wide ? 390 : 340 };
+}
+
+function Brand() {
+  return (
+    <div className="brand">
+      <span className="brand-mark" aria-hidden="true">
+        <LayoutGrid size={15} />
+      </span>
+      <span>Customer 360</span>
+    </div>
+  );
+}
+
+function Result({
+  entry,
+  open,
+  dark,
+  onToggle,
+  onRemove,
+  onToggleChartType,
+  onCustomize,
+}: {
+  entry: Entry;
+  open: boolean;
+  dark: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+  onToggleChartType: (type: ChartType) => void;
+  onCustomize: (patch: { colorOverride?: string | null; chartTypeOverride?: ChartType | null; displayOptions?: ChartDisplayOptions | null }) => void;
+}) {
+  const bodyId = useId();
+  const [customOpen, setCustomOpen] = useState(false);
+  const columns = useMemo(() => [...new Set(entry.rows.flatMap(row => Object.keys(row)))], [entry.rows]);
+  const chart = useMemo(
+    () =>
+      makeChart(entry.id, entry, columns, {
+        dark,
+        colorOverride: entry.colorOverride,
+        seriesColors: entry.seriesColors,
+        chartTypeOverride: entry.chartTypeOverride,
+        displayOptions: entry.displayOptions,
+      }),
+    [entry, columns, dark],
+  );
+  const [view, setView] = useState<'table' | 'chart'>(
+    entry.chartTypeOverride === 'table' || entry.view === 'table' || !chart ? 'table' : 'chart',
+  );
+  const opts = entry.displayOptions ?? {};
+
+  useEffect(() => {
+    if (entry.chartTypeOverride === 'table') setView('table');
+    else if (entry.chartTypeOverride && chart) setView('chart');
+  }, [entry.chartTypeOverride, chart]);
+
+  return (
+    <article className="entry">
+      <button
+        type="button"
+        className="entry-title"
+        aria-expanded={open}
+        aria-controls={open ? bodyId : undefined}
+        onClick={onToggle}
+      >
+        <span className="entry-title-text">
+          <strong>{entry.title}</strong>
+          <small className="mono">
+            {entry.as_of_date}
+            {entry.tool ? ` · ${entry.tool === 'DYNAMIC_READONLY_SQL' ? 'Custom SQL' : entry.tool}` : ''}
+          </small>
+        </span>
+        <span className="entry-end">
+          {entry.colorOverride && (
+            <span
+              className="custom-color-swatch"
+              style={{ backgroundColor: entry.colorOverride }}
+              title={`Custom color ${entry.colorOverride}`}
+              aria-label={`Custom color ${entry.colorOverride}`}
+            />
+          )}
+          {entry.is_custom && <span className="source">Custom</span>}
+          <span className={'source ' + (entry.source === 'oracle-thin' ? 'live' : '')}>
+            {LABELS[entry.source]}
+          </span>
+          <ChevronDown aria-hidden="true" className="entry-arrow" size={14} />
+        </span>
+      </button>
+
+      {open && (
+        <div className="entry-body" id={bodyId}>
+          <div className="entry-actions">
+            <span className="mono">
+              {entry.rows.length} {entry.rows.length === 1 ? 'row' : 'rows'}
+              {entry.row_limit && entry.rows.length === entry.row_limit ? ' · cap reached' : ''}
+              {entry.scope ? ` · ${humanize(entry.scope)}` : ''}
+            </span>
+            {chart && (
+              <div className="view-toggle" role="group" aria-label="Result view">
+                <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>
+                  Table
+                </button>
+                <button type="button" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>
+                  Chart
+                </button>
+                {view === 'chart' && (
+                  <button
+                    type="button"
+                    aria-label="Cycle chart style"
+                    title="Switch chart type"
+                    onClick={() => {
+                      const order: ChartType[] = ['bar', 'horizontal-bar', 'line', 'donut'];
+                      const next = order[(order.indexOf(chart.chartType) + 1) % order.length];
+                      onToggleChartType(next);
+                    }}
+                  >
+                    {chart.chartType === 'horizontal-bar' ? 'H-Bar' : humanize(chart.chartType)}
+                  </button>
+                )}
+              </div>
+            )}
+            {chart && (
+              <button
+                type="button"
+                className="quiet"
+                aria-expanded={customOpen}
+                onClick={() => setCustomOpen(v => !v)}
+              >
+                Customize
+              </button>
+            )}
+            <button type="button" className="quiet" onClick={onRemove} aria-label={'Remove ' + entry.title}>
+              Remove
+            </button>
+          </div>
+
+          {customOpen && chart && (
+            <div className="customize-panel reveal-card" role="region" aria-label="Chart customization">
+              <div className="customize-row">
+                <span>Color</span>
+                <div className="swatch-row">
+                  {QUICK_COLORS.map(sw => (
+                    <button
+                      key={sw.label}
+                      type="button"
+                      className={'swatch-btn ' + ((entry.colorOverride ?? '') === sw.value ? 'active' : '')}
+                      style={sw.value ? { backgroundColor: sw.value } : undefined}
+                      title={sw.label}
+                      aria-label={`Color ${sw.label}`}
+                      onClick={() => onCustomize({ colorOverride: sw.value || null })}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    className="color-picker"
+                    value={entry.colorOverride || '#18181b'}
+                    aria-label="Pick custom hex color"
+                    onChange={e => onCustomize({ colorOverride: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="customize-row">
+                <label htmlFor={`sort-${entry.tile}`}>Sort</label>
+                <select
+                  id={`sort-${entry.tile}`}
+                  value={opts.sortOrder ?? 'none'}
+                  onChange={e => onCustomize({ displayOptions: { ...opts, sortOrder: e.target.value as ChartDisplayOptions['sortOrder'] } })}
+                >
+                  <option value="none">Default</option>
+                  <option value="desc">Highest first</option>
+                  <option value="asc">Lowest first</option>
+                  <option value="alpha">A–Z</option>
+                </select>
+                <label htmlFor={`top-${entry.tile}`}>Top</label>
+                <input
+                  id={`top-${entry.tile}`}
+                  type="number"
+                  min={1}
+                  max={50}
+                  placeholder="All"
+                  value={opts.topN ?? ''}
+                  onChange={e => onCustomize({ displayOptions: { ...opts, topN: e.target.value ? Math.max(1, Math.min(50, Number(e.target.value))) : undefined } })}
+                />
+              </div>
+              <div className="customize-checks">
+                <label className="checkbox">
+                  <input type="checkbox" checked={Boolean(opts.showLabels)} onChange={e => onCustomize({ displayOptions: { ...opts, showLabels: e.target.checked } })} />
+                  Labels
+                </label>
+                <label className="checkbox">
+                  <input type="checkbox" checked={opts.showLegend ?? true} onChange={e => onCustomize({ displayOptions: { ...opts, showLegend: e.target.checked } })} />
+                  Legend
+                </label>
+                <label className="checkbox">
+                  <input type="checkbox" checked={opts.showGrid ?? true} onChange={e => onCustomize({ displayOptions: { ...opts, showGrid: e.target.checked } })} />
+                  Grid
+                </label>
+                <label className="checkbox">
+                  <input type="checkbox" checked={opts.smoothLine ?? true} onChange={e => onCustomize({ displayOptions: { ...opts, smoothLine: e.target.checked } })} />
+                  Smooth
+                </label>
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => onCustomize({ colorOverride: null, chartTypeOverride: null, displayOptions: null })}
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+          )}
+
+          {entry.description && <p className="definition">{entry.description}</p>}
+          {entry.sql_summary && (
+            <details className="sql-disclosure">
+              <summary>Verified SQL</summary>
+              <code className="mono">{entry.sql_summary}</code>
+            </details>
+          )}
+          {entry.message && <p className="empty">{entry.message}</p>}
+
+          {view === 'chart' && chart ? (
+            <div className="widget-chart">
+              <Suspense fallback={<div className="chart-skeleton" role="status" aria-label="Loading chart" />}>
+                <EChartView widget={chart} minHeight={180} dark={dark} />
+              </Suspense>
+            </div>
+          ) : entry.rows.length > 0 ? (
+            <div className="table-scroll" tabIndex={0} aria-label={entry.title + ' table'}>
+              <table>
+                <thead>
+                  <tr>
+                    {columns.map(column => (
+                      <th key={column} scope="col">{humanize(column)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {entry.rows.map((row, i) => (
+                    <tr key={i}>
+                      {columns.map(column => (
+                        <td key={column} className={typeof row[column] === 'number' ? 'numeric mono' : undefined}>
+                          {formatValue(row[column])}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            !entry.message && <p className="empty">No Oracle records for this scope and reporting period.</p>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export default function App() {
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [session, setSession] = useState<'loading' | 'signed-in' | 'required' | 'offline'>('loading');
+  const [health, setHealth] = useState<HealthState>({ oracle: null, postgres: false, redis: false, llm: '' });
+  const [dashboardId, setDashboardId] = useState<DashboardId>('customer-360');
+  const [identifier, setIdentifier] = useState('');
+  const [identifierType, setIdentifierType] = useState('cif');
+  const [date, setDate] = useState(DEMO_DATE);
+  const [lookupError, setLookupError] = useState('');
+  const [lookingUp, setLookingUp] = useState(false);
+  const [chatOpen, setChatOpen] = useState(true);
+  const [navOpen, setNavOpen] = useState(true);
+  const [compact, setCompact] = useState(() => window.matchMedia(compactViewport).matches);
+  const [prompt, setPrompt] = useState('');
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [openRows, setOpenRows] = useState<Set<string>>(new Set());
+  const [sizes, setSizes] = useState<Record<string, Size>>({});
+  const [positions, setPositions] = useState<Record<string, Pos>>({});
+  const [reveal, setReveal] = useState<{ id: string } | null>(null);
+  const [metrics, setMetrics] = useState<Metric[]>([]);
+  const [chosenMetric, setChosenMetric] = useState('');
+  const [filter, setFilter] = useState('');
+  const [activity, setActivity] = useState<QueryResult['trace']>([]);
+  const [dark, setDark] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+  const [largeText, setLargeText] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [piiMasked, setPiiMasked] = useState(true);
+  const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+
+  const question = useRef<HTMLTextAreaElement>(null);
+  const dock = useRef<HTMLButtonElement>(null);
+  const navToggle = useRef<HTMLButtonElement>(null);
+  const closeNav = useRef<HTMLButtonElement>(null);
+  const closeChat = useRef<HTMLButtonElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const conversation = useRef<{ ids: string[]; date: string | null }>({ ids: [], date: null });
+  const request = useRef<AbortController | null>(null);
+
+  const dashboard = DASHBOARD_LIST.find(item => item.id === dashboardId) ?? DASHBOARD_LIST[0];
+  const displayed = entries.filter(item =>
+    item.dashboardId === dashboardId &&
+    (item.title + ' ' + (item.tool ?? '')).toLowerCase().includes(filter.trim().toLowerCase()),
+  );
+  const hasCustomColors = entries.some(item => Boolean(item.colorOverride || (item.seriesColors && Object.keys(item.seriesColors).length)));
+  const lastReply = turns.at(-1);
+  const drawer = compact && customer ? (chatOpen ? 'assistant' : navOpen ? 'navigation' : null) : null;
+
+  useEffect(() => {
+    void fetchJson<{ authenticated: boolean }>('/auth/me')
+      .then(data => setSession(data.authenticated ? 'signed-in' : 'required'))
+      .catch(() => setSession('offline'));
+    void fetchJson<{ services: Record<string, string> }>('/health')
+      .then(data => {
+        const s = data.services ?? {};
+        setHealth({
+          oracle: (s.oracle ?? '').startsWith('connected'),
+          postgres: (s.postgres ?? '').startsWith('connected'),
+          redis: (s.redis ?? '').startsWith('connected'),
+          llm: s.llm ?? '',
+        });
+      })
+      .catch(() => setHealth({ oracle: false, postgres: false, redis: false, llm: '' }));
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setMetrics([]);
+    void fetchJson<{ metrics: Metric[] }>('/dashboards/' + dashboardId + '/metrics', { signal: controller.signal })
+      .then(data => setMetrics(data.metrics))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [dashboardId]);
+
+  useEffect(() => {
+    const query = window.matchMedia(compactViewport);
+    const change = (event: MediaQueryListEvent) => {
+      setCompact(event.matches);
+      if (event.matches) setNavOpen(false);
+    };
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+
+  useEffect(() => {
+    if (drawer === 'navigation') closeNav.current?.focus();
+    if (drawer === 'assistant') closeChat.current?.focus();
+  }, [drawer]);
+
+  useEffect(() => {
+    if (chatOpen && log.current) {
+      log.current.scrollTo({ top: log.current.scrollHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
+    }
+  }, [chatOpen, turns.length, busy, reducedMotion]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.contrast = highContrast ? 'high' : 'normal';
+    document.documentElement.dataset.textSize = largeText ? 'large' : 'normal';
+    document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'full';
+  }, [dark, highContrast, largeText, reducedMotion]);
+
+  function resetConversation() {
+    request.current?.abort();
+    request.current = null;
+    conversation.current = { ids: [], date: null };
+    setTurns([]);
+    setPrompt('');
+    setFilter('');
+    setChosenMetric('');
+    setError('');
+    setActivity([]);
+    setBusy(false);
+  }
+
+  function clearBoard() {
+    setEntries(current => current.filter(item => item.dashboardId !== dashboardId));
+    setSizes({});
+    setPositions({});
+    setReveal(null);
+    setFilter('');
+  }
+
+  function resetAllColors() {
+    setEntries(current =>
+      current.map(item => ({ ...item, colorOverride: undefined, seriesColors: undefined })),
+    );
+  }
+
+  function openCustomer(nextCustomer: Customer) {
+    resetConversation();
+    setEntries([]);
+    setOpenRows(new Set());
+    setSizes({});
+    setPositions({});
+    setReveal(null);
+    setNavOpen(!compact);
+    setChatOpen(!compact);
+    setCustomer(nextCustomer);
+  }
+
+  async function lookup() {
+    const id = identifier.trim();
+    if (!/^(?=.*[0-9])[A-Za-z0-9-]{1,64}$/.test(id) || !date) {
+      setLookupError('Enter a valid CIF or account number and reporting date.');
+      return;
+    }
+    setLookingUp(true);
+    setLookupError('');
+    try {
+      const data = await fetchJson<{
+        verified: boolean;
+        cust_no: string;
+        as_of_date: string;
+        profile: Record<string, string | number | null> | null;
+      }>('/search/resolve', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: id, id_type: identifierType, as_of_date: date }),
+      });
+      if (!data.verified || !data.profile) throw new Error('Oracle could not verify this customer.');
+      openCustomer({
+        cif: data.cust_no,
+        date: data.as_of_date,
+        demo: false,
+        name: String(data.profile.cust_name || 'Customer ' + data.cust_no),
+        segment: String(data.profile.business_segment || ''),
+        branch: String(data.profile.cif_branch || ''),
+        accountHint: identifierType === 'account_no' ? id.slice(-4) : undefined,
+      });
+    } catch (err) {
+      setLookupError(err instanceof Error ? err.message : 'Customer lookup failed.');
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
+  function openDemo() {
+    setDate(DEMO_DATE);
+    openCustomer({ cif: '1169518', name: 'Mr Clement Thunyani', date: DEMO_DATE, segment: 'Retail', demo: true });
+  }
+
+  function minimize() {
+    setChatOpen(false);
+    requestAnimationFrame(() => dock.current?.focus({ preventScroll: true }));
+  }
+
+  function openAssistant() {
+    if (compact) setNavOpen(false);
+    setChatOpen(true);
+    if (!compact) requestAnimationFrame(() => question.current?.focus({ preventScroll: true }));
+  }
+
+  function hideNavigation() {
+    setNavOpen(false);
+    requestAnimationFrame(() => navToggle.current?.focus({ preventScroll: true }));
+  }
+
+  function switchCustomer() {
+    resetConversation();
+    setEntries([]);
+    setOpenRows(new Set());
+    setSizes({});
+    setPositions({});
+    setIdentifier('');
+    setProfileMenuOpen(false);
+    setCustomer(null);
+  }
+
+  function applyUiActions(actions: UiAction[], newestTiles: string[]) {
+    if (!actions.length) return;
+
+    const matchTargets = (entry: Entry, action: UiAction): boolean => {
+      if (action.scope === 'all') return true;
+      if (action.scope === 'widgets' && action.target_ids?.length) {
+        return action.target_ids.some(tid => entry.id === tid || entry.id.startsWith(tid) || entry.tile.includes(tid));
+      }
+      if (action.target_hint && action.target_hint.length >= 3) {
+        const words = action.target_hint.toLowerCase().split(/\s+/).filter(w => w.length >= 3);
+        const title = entry.title.toLowerCase();
+        if (words.some(w => title.includes(w))) return true;
+      }
+      if (action.scope === 'latest') {
+        if (newestTiles.length) return newestTiles.includes(entry.tile);
+        return entry.dashboardId === dashboardId;
+      }
+      return false;
+    };
+
+    for (const action of actions) {
+      if (action.type === 'set_theme') {
+        setDark(action.value === 'dark');
+      } else if (action.type === 'set_accessibility') {
+        if (action.key === 'highContrast') setHighContrast(Boolean(action.value));
+        if (action.key === 'reducedMotion') setReducedMotion(Boolean(action.value));
+      } else if (action.type === 'set_pii_mask') {
+        setPiiMasked(Boolean(action.value));
+      } else if (action.type === 'reset_colors') {
+        resetAllColors();
+      } else if (action.type === 'clear_board') {
+        clearBoard();
+      } else if (action.type === 'switch_dashboard' && action.dashboard_id) {
+        const target = action.dashboard_id as DashboardId;
+        if (DASHBOARD_LIST.some(d => d.id === target)) setDashboardId(target);
+      } else if (action.type === 'set_widget_color' || action.type === 'set_all_colors') {
+        const hex = action.color;
+        if (!hex) continue;
+        setEntries(current => {
+          const hit = current.some(e => matchTargets(e, action));
+          return current.map((e, idx) => {
+            const shouldApply = action.type === 'set_all_colors'
+              ? true
+              : hit
+                ? matchTargets(e, action)
+                : idx === current.length - 1;
+            return shouldApply ? { ...e, colorOverride: hex, seriesColors: undefined } : e;
+          });
+        });
+      } else if (action.type === 'set_series_color' && action.color) {
+        const sIdx = action.series_index ?? 0;
+        const hex = action.color;
+        setEntries(current =>
+          current.map(e =>
+            matchTargets(e, action)
+              ? { ...e, seriesColors: { ...(e.seriesColors ?? {}), [sIdx]: hex } }
+              : e,
+          ),
+        );
+      } else if (action.type === 'set_chart_type' && action.chart_type) {
+        const nextType = action.chart_type;
+        setEntries(current => {
+          const hit = current.some(e => matchTargets(e, action));
+          return current.map((e, idx) => {
+            const apply = hit ? matchTargets(e, action) : idx === current.length - 1;
+            return apply ? { ...e, chartTypeOverride: nextType } : e;
+          });
+        });
+      } else if (action.type === 'set_chart_option' && action.option) {
+        const opt = action.option;
+        const val = action.value;
+        setEntries(current => {
+          const hit = current.some(e => matchTargets(e, action));
+          return current.map((e, idx) => {
+            const apply = action.scope === 'all' ? true : hit ? matchTargets(e, action) : idx === current.length - 1;
+            if (!apply) return e;
+            if (opt === 'reset') return { ...e, displayOptions: undefined };
+            const prev = e.displayOptions ?? {};
+            if (opt === 'excludeSeries' && typeof val === 'string') {
+              return { ...e, displayOptions: { ...prev, excludeSeries: [...(prev.excludeSeries ?? []), val] } };
+            }
+            return { ...e, displayOptions: { ...prev, [opt]: val } };
+          });
+        });
+      } else if (action.type === 'set_widget_size' && action.size) {
+        const isFull = action.size === 'full';
+        setEntries(current =>
+          current.map(e => (matchTargets(e, action) ? { ...e, forceFull: isFull } : e)),
+        );
+      } else if (action.type === 'rename_widget' && typeof action.value === 'string') {
+        const nextTitle = action.value;
+        setEntries(current => {
+          const hit = current.some(e => matchTargets(e, action));
+          return current.map((e, idx) =>
+            (hit ? matchTargets(e, action) : idx === current.length - 1)
+              ? { ...e, title: nextTitle }
+              : e,
+          );
+        });
+      } else if (action.type === 'remove_widget') {
+        setEntries(current => current.filter(e => !matchTargets(e, action)));
+      }
+    }
+  }
+
+  function selectDashboard(id: DashboardId) {
+    if (compact && navOpen) hideNavigation();
+    if (id === dashboardId) return;
+    setDashboardId(id);
+    setReveal(null);
+  }
+
+  function changeDate() {
+    if (!customer || !date || date === customer.date) return;
+    conversation.current = { ids: [], date };
+    setEntries([]);
+    setPositions({});
+    setCustomer({ ...customer, date });
+  }
+
+  function buildEntriesFromResult(
+    result: QueryResult,
+    targetDash: DashboardId,
+    submitted: string,
+    activeCustomer: Customer,
+  ): Entry[] {
+    const view: Dataset['view'] = /\b(?:table|ledger)\b/i.test(submitted)
+      ? 'table'
+      : /\bhorizontal\s+bar\b/i.test(submitted)
+        ? 'horizontal-bar'
+        : /\bstacked\s+bar\b/i.test(submitted)
+          ? 'stacked-bar'
+          : /\b(?:line|trend)\s+chart\b/i.test(submitted)
+            ? 'line'
+            : /\b(?:pie|donut)\s+chart\b/i.test(submitted)
+              ? 'donut'
+              : /\b(?:bar chart|chart|plot|graph)\b/i.test(submitted)
+                ? 'bar'
+                : undefined;
+
+    if (activeCustomer.demo) {
+      return result.widget_ids.map(id => {
+        const template = TEMPLATES[id];
+        const rows = template && result.as_of_date === DEMO_DATE
+          ? template.tableRows.map(row => Object.fromEntries(template.tableColumns.map((col, i) => [col, row[i] ?? null])))
+          : [];
+        return {
+          id,
+          dashboardId: targetDash,
+          tile: `${targetDash}:${id}/${result.as_of_date}`,
+          title: template?.title ?? metrics.find(metric => metric.id === id)?.title ?? humanize(id),
+          source: 'demo' as const,
+          rows,
+          as_of_date: result.as_of_date,
+          view,
+          message: rows.length ? undefined : 'No demo snapshot for this metric and date.',
+        };
+      });
+    }
+
+    const fromDatasets = Object.entries(result.datasets).map(([id, data]) => ({
+      id,
+      dashboardId: targetDash,
+      tile: `${targetDash}:${id}/${data.as_of_date || result.as_of_date}`,
+      ...data,
+      view: view ?? data.view,
+    }));
+    const existingIds = new Set(fromDatasets.map(d => d.id));
+    const extras = (result.custom_widgets ?? [])
+      .filter(cw => cw.id && !existingIds.has(cw.id))
+      .map(cw => ({
+        id: cw.id!,
+        dashboardId: targetDash,
+        tile: `${targetDash}:${cw.id}/${cw.as_of_date || result.as_of_date}`,
+        ...cw,
+        is_custom: true,
+        view: view ?? cw.view,
+      }));
+    return [...fromDatasets, ...extras];
+  }
+
+  async function ask(text = prompt, ids: string[] = []) {
+    const submitted = text.trim();
+    if (!customer || request.current || (!submitted && !ids.length)) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setError('');
+    setPrompt('');
+    setActivity([]);
+    const label = submitted || ids.map(id => metrics.find(item => item.id === id)?.title ?? humanize(id)).join(', ');
+    setTurns(current => [...current, { actor: 'You', text: label }]);
+    // Keep the Assistant panel open — never auto-minimize on submit.
+
+    const historyPayload = turns.slice(-10).map(t => ({
+      role: t.actor === 'You' ? 'user' : 'assistant',
+      content: t.text,
+    }));
+    const activeWidgetsPayload = entries
+      .filter(e => e.dashboardId === dashboardId)
+      .slice(0, 40)
+      .map(e => ({ id: e.id, title: e.title }));
+
+    try {
+      const result = await fetchJson<QueryResult>(customer.demo ? '/assistant/demo' : '/assistant/query', {
+        method: 'POST',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(95000)]),
+        body: JSON.stringify({
+          prompt: submitted,
+          dashboard_id: dashboardId,
+          cif: customer.cif,
+          demo: customer.demo,
+          as_of_date: conversation.current.date ?? customer.date,
+          metric_ids: ids,
+          previous_metric_ids: conversation.current.ids,
+          conversation_history: historyPayload,
+          active_widgets: activeWidgetsPayload,
+        }),
+      });
+      if (request.current !== controller) return;
+      if (result.widget_ids.length) {
+        conversation.current = { ids: result.widget_ids, date: result.as_of_date };
+      }
+
+      const built = buildEntriesFromResult(result, dashboardId, submitted, customer);
+      const newTiles = built.map(item => item.tile);
+
+      if (built.length) {
+        setEntries(current => {
+          const merged = new Map(current.map(entry => [entry.tile, entry]));
+          built.forEach(entry => {
+            const prev = merged.get(entry.tile);
+            merged.set(entry.tile, prev
+              ? { ...entry, colorOverride: prev.colorOverride, seriesColors: prev.seriesColors, chartTypeOverride: prev.chartTypeOverride }
+              : entry);
+          });
+          return [...merged.values()];
+        });
+        setReveal({ id: built[0].tile });
+        setOpenRows(current => new Set([...current, ...newTiles]));
+        setFilter('');
+      }
+
+      if (result.ui_actions?.length) {
+        applyUiActions(result.ui_actions, newTiles);
+      }
+
+      setActivity(result.trace);
+      setTurns(current => [
+        ...current,
+        {
+          actor: 'Assistant',
+          mode: result.mode,
+          text:
+            customer.demo && built.length && result.as_of_date !== DEMO_DATE
+              ? `I don’t have a demo snapshot for ${result.as_of_date}. The demo date is ${DEMO_DATE}.`
+              : result.summary || 'Updated the workspace.',
+        },
+      ]);
+    } catch (err) {
+      if (request.current !== controller) return;
+      const note = err instanceof DOMException && err.name === 'TimeoutError'
+        ? 'This query timed out. Try narrowing the request or asking for one metric at a time.'
+        : err instanceof Error ? err.message : 'The banking service could not complete the request.';
+      setError(note);
+      setPrompt(submitted);
+      setTurns(current => [...current, { actor: 'Assistant', text: note }]);
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  const dateInput = (id: string) => (
+    <input
+      id={id}
+      type="date"
+      value={date}
+      readOnly={customer?.demo}
+      onChange={e => setDate(e.target.value)}
+      required
+    />
+  );
+
+  const dashboardSelect = (id: string) => (
+    <select id={id} value={dashboardId} onChange={e => selectDashboard(e.target.value as DashboardId)}>
+      {DASHBOARD_LIST.map(item => (
+        <option key={item.id} value={item.id}>{item.tabLabel}</option>
+      ))}
+    </select>
+  );
+
+  if (!customer) {
+    return (
+      <main className="gate">
+        <div className="gate-shell reveal-card">
+          <aside className="gate-aside">
+            <Brand />
+            <div>
+              <h1>Customer 360</h1>
+              <p>Enter a verified CIF or account number to inspect live Oracle records and converse with your banking analyst.</p>
+            </div>
+            <div className="connection-list">
+              <div className="connection">
+                <span className={'status-dot ' + (health.oracle ? 'live' : '')} />
+                <span>Oracle {health.oracle === null ? 'checking' : health.oracle ? 'connected' : 'unavailable'}</span>
+              </div>
+              <div className="connection">
+                <span className={'status-dot ' + (health.postgres ? 'live' : '')} />
+                <span>pgvector {health.postgres ? 'ready' : 'offline'}</span>
+              </div>
+              <div className="connection">
+                <span className={'status-dot ' + (health.redis ? 'live' : '')} />
+                <span>Redis {health.redis ? 'ready' : 'offline'}</span>
+              </div>
+            </div>
+          </aside>
+
+          <section className="gate-form" aria-labelledby="lookup-title">
+            <div>
+              <h2 id="lookup-title">Account lookup</h2>
+              <p>Customer names alone cannot resolve accounts. Use a CIF or account number.</p>
+            </div>
+
+            {session === 'required' && (
+              <div className="signin">
+                <span>Sign in to access live records.</span>
+                <a className="button primary" href="/api/auth/login">Sign in</a>
+              </div>
+            )}
+
+            <form onSubmit={e => { e.preventDefault(); void lookup(); }}>
+              <div className="field">
+                <label htmlFor="lookup-type">Identifier type</label>
+                <select id="lookup-type" value={identifierType} onChange={e => setIdentifierType(e.target.value)}>
+                  <option value="cif">Customer ID (CIF)</option>
+                  <option value="account_no">Account number</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="identifier">{identifierType === 'cif' ? 'Customer ID (CIF)' : 'Account number'}</label>
+                <input
+                  id="identifier"
+                  className="mono"
+                  placeholder={identifierType === 'cif' ? '1169518' : 'Enter account number'}
+                  value={identifier}
+                  maxLength={64}
+                  autoComplete="off"
+                  onChange={e => setIdentifier(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="lookup-options">
+                <div className="field"><label htmlFor="lookup-date">Reporting date</label>{dateInput('lookup-date')}</div>
+                <div className="field"><label htmlFor="lookup-dashboard">Dashboard</label>{dashboardSelect('lookup-dashboard')}</div>
+              </div>
+              {lookupError && <p className="form-error" role="alert">{lookupError}</p>}
+              <div className="gate-actions">
+                <button type="submit" className="primary" disabled={lookingUp || session !== 'signed-in' || !identifier.trim() || !date}>
+                  {lookingUp ? 'Verifying in Oracle…' : 'Open workspace'}
+                </button>
+                <button type="button" disabled={lookingUp} onClick={openDemo}>Open demo</button>
+              </div>
+            </form>
+
+            <div className="gate-legal">
+              <button type="button" className="link-button" onClick={() => setLegalDoc('privacy')}>Privacy</button>
+              <span>·</span>
+              <button type="button" className="link-button" onClick={() => setLegalDoc('terms')}>Terms</button>
+              <span>·</span>
+              <button type="button" className="link-button" onClick={() => setLegalDoc('cookies')}>Cookies</button>
+            </div>
+          </section>
+        </div>
+        {legalDoc && <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
+      </main>
+    );
+  }
+
+  const tiles = displayed.map(entry => ({
+    id: entry.tile,
+    title: entry.title,
+    ...tileDimensions(entry),
+    content: (
+      <Result
+        key={entry.tile + (entry.chartTypeOverride ?? entry.view ?? '')}
+        entry={entry}
+        open={openRows.has(entry.tile)}
+        dark={dark}
+        onToggle={() =>
+          setOpenRows(current => {
+            const next = new Set(current);
+            if (next.has(entry.tile)) next.delete(entry.tile);
+            else next.add(entry.tile);
+            return next;
+          })
+        }
+        onToggleChartType={nextType => {
+          setEntries(current =>
+            current.map(e => (e.tile === entry.tile ? { ...e, chartTypeOverride: nextType } : e)),
+          );
+        }}
+        onCustomize={patch => {
+          setEntries(current =>
+            current.map(e => {
+              if (e.tile !== entry.tile) return e;
+              return {
+                ...e,
+                colorOverride: patch.colorOverride === undefined ? e.colorOverride : (patch.colorOverride ?? undefined),
+                seriesColors: patch.colorOverride === null ? undefined : e.seriesColors,
+                chartTypeOverride: patch.chartTypeOverride === undefined ? e.chartTypeOverride : (patch.chartTypeOverride ?? undefined),
+                displayOptions: patch.displayOptions === undefined ? e.displayOptions : (patch.displayOptions ?? undefined),
+              };
+            }),
+          );
+        }}
+        onRemove={() => {
+          setEntries(current => current.filter(item => item.tile !== entry.tile));
+          setSizes(current => {
+            const next = { ...current };
+            delete next[entry.tile];
+            return next;
+          });
+        }}
+      />
+    ),
+  }));
+
+  const analystInitials = customer.name
+    .replace(/^(mr|mrs|ms|dr)\.?\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(p => p[0] ?? '')
+    .join('')
+    .toUpperCase() || 'CT';
+
+  return (
+    <div className="shell" data-navigation={navOpen} data-assistant={chatOpen}>
+      {!drawer && <a className="skip" href="#workspace">Skip to workspace</a>}
+
+      {drawer && (
+        <button
+          type="button"
+          className="drawer-backdrop"
+          tabIndex={-1}
+          aria-hidden="true"
+          onClick={drawer === 'assistant' ? minimize : hideNavigation}
+        />
+      )}
+
+      {navOpen && (!compact || drawer === 'navigation') && (
+        <aside
+          id="dashboard-navigation"
+          className="rail"
+          role={compact ? 'dialog' : undefined}
+          aria-modal={compact || undefined}
+          aria-label="Dashboards"
+          onKeyDown={event => {
+            if (compact && event.key === 'Escape') hideNavigation();
+          }}
+        >
+          <div className="rail-head">
+            <Brand />
+            <button
+              type="button"
+              ref={closeNav}
+              className="icon-button quiet"
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              onClick={hideNavigation}
+            >
+              <PanelLeftClose size={16} aria-hidden="true" />
+            </button>
+          </div>
+
+          <nav aria-label="Dashboards">
+            {DASHBOARD_LIST.map((item, index) => {
+              const Icon = DASHBOARD_ICONS[index] ?? LayoutGrid;
+              return (
+                <button
+                  type="button"
+                  key={item.id}
+                  aria-current={item.id === dashboardId ? 'page' : undefined}
+                  onClick={() => selectDashboard(item.id)}
+                >
+                  <Icon size={15} aria-hidden="true" />
+                  <span>{item.tabLabel}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="rail-footer">
+            <div className="rail-status">
+              <span className={'status-dot ' + (!customer.demo && health.oracle ? 'live' : '')} />
+              <span>{customer.demo ? 'Demo snapshot' : health.oracle ? 'Oracle ADWHS' : 'Oracle offline'}</span>
+            </div>
+
+            <div className="profile-menu-wrap">
+              <button
+                type="button"
+                className="profile-trigger"
+                aria-expanded={profileMenuOpen}
+                onClick={() => setProfileMenuOpen(v => !v)}
+              >
+                <span className="mini-avatar" aria-hidden="true">{analystInitials}</span>
+                <span className="profile-trigger-text">
+                  <strong className="mono">CIF {customer.cif}</strong>
+                  <small>{customer.demo ? 'Demo' : 'Live session'}</small>
+                </span>
+              </button>
+
+              {profileMenuOpen && (
+                <div className="settings-panel reveal-card" role="menu">
+                  <div className="settings-group">
+                    <span className="settings-label">Appearance</span>
+                    <label className="checkbox">
+                      <input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)} />
+                      Dark monochrome
+                    </label>
+                  </div>
+                  <div className="settings-group">
+                    <span className="settings-label">Accessibility</span>
+                    <label className="checkbox">
+                      <input type="checkbox" checked={highContrast} onChange={e => setHighContrast(e.target.checked)} />
+                      High contrast
+                    </label>
+                    <label className="checkbox">
+                      <input type="checkbox" checked={largeText} onChange={e => setLargeText(e.target.checked)} />
+                      Larger text
+                    </label>
+                    <label className="checkbox">
+                      <input type="checkbox" checked={reducedMotion} onChange={e => setReducedMotion(e.target.checked)} />
+                      Reduce motion
+                    </label>
+                  </div>
+                  <div className="settings-actions">
+                    <button type="button" onClick={switchCustomer}>Switch customer</button>
+                    <div className="legal-links">
+                      <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('privacy'); }}>Privacy</button>
+                      <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('terms'); }}>Terms</button>
+                      <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('cookies'); }}>Cookies</button>
+                    </div>
+                    {session === 'signed-in' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void fetchJson('/auth/logout', { method: 'POST' })
+                            .then(() => {
+                              switchCustomer();
+                              setSession('required');
+                            })
+                            .catch(err => setError(String(err)));
+                        }}
+                      >
+                        Sign out
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
+
+      <main id="workspace" className="workspace" tabIndex={-1} inert={Boolean(drawer)}>
+        <div className="workspace-bar">
+          <div className="workspace-bar-left">
+            {(!navOpen || compact) && (
+              <button
+                type="button"
+                ref={navToggle}
+                className="icon-button quiet"
+                aria-expanded={navOpen}
+                aria-label="Show dashboards"
+                onClick={() => {
+                  if (compact) setChatOpen(false);
+                  setNavOpen(true);
+                }}
+              >
+                <PanelLeft size={16} aria-hidden="true" />
+              </button>
+            )}
+            <h1>{dashboard.tabLabel}</h1>
+            <span className="workspace-count mono">
+              {displayed.length} {displayed.length === 1 ? 'widget' : 'widgets'}
+            </span>
+          </div>
+
+          <div className="workspace-bar-right">
+            {!!displayed.length && (
+              <>
+                <label className="visually-hidden" htmlFor="ledger-filter">Filter widgets</label>
+                <input
+                  id="ledger-filter"
+                  type="search"
+                  placeholder="Find a widget"
+                  value={filter}
+                  onChange={event => setFilter(event.target.value)}
+                />
+                {hasCustomColors && (
+                  <button type="button" className="quiet" onClick={resetAllColors} title="Return charts to monochrome">
+                    <RotateCcw size={13} aria-hidden="true" />
+                    Mono
+                  </button>
+                )}
+                <button type="button" className="quiet" onClick={clearBoard}>
+                  Clear
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              ref={dock}
+              className={'assistant-toggle ' + (chatOpen ? 'active' : '')}
+              aria-expanded={chatOpen}
+              aria-controls={chatOpen ? 'assistant-panel' : undefined}
+              onClick={chatOpen ? minimize : openAssistant}
+            >
+              <MessageCircle size={14} aria-hidden="true" />
+              <span>Assistant</span>
+              {busy && <span className="assistant-pulse" aria-label="Working" />}
+            </button>
+          </div>
+        </div>
+
+        {(error || (!chatOpen && (busy || lastReply?.actor === 'Assistant'))) && (
+          <div className={'request-status ' + (error ? 'has-error' : '')} role="status">
+            <p>{error || (busy ? 'Analyzing Oracle data…' : lastReply?.text)}</p>
+            {!busy && !chatOpen && (
+              <button type="button" className="quiet" onClick={openAssistant}>
+                Open chat
+              </button>
+            )}
+          </div>
+        )}
+
+        {!!entries.length && !displayed.length && dashboardId !== 'customer-360' && (
+          <p className="filter-empty" role="status">No widgets match this filter.</p>
+        )}
+
+        <WidgetBoard
+          key={customer.cif + customer.demo}
+          sizes={sizes}
+          positions={positions}
+          account={
+            <CustomerCard
+              key={customer.cif + customer.date}
+              customer={customer}
+              date={date}
+              masked={piiMasked}
+              onToggleMask={() => setPiiMasked(v => !v)}
+              onDateChange={setDate}
+              onDateApply={changeDate}
+              onSwitch={switchCustomer}
+            />
+          }
+          profileCard={
+            <CustomerProfilePanel
+              key={'profile-' + customer.cif + customer.date}
+              customer={customer}
+              masked={piiMasked}
+            />
+          }
+          tiles={tiles}
+          reveal={reveal}
+          onResize={(id, size) => setSizes(current => ({ ...current, [id]: size }))}
+          onMove={(id, pos) => setPositions(current => ({ ...current, [id]: pos }))}
+        />
+      </main>
+
+      {chatOpen && (
+        <aside
+          id="assistant-panel"
+          className="chat"
+          role={compact ? 'dialog' : undefined}
+          aria-modal={compact || undefined}
+          aria-labelledby="chat-title"
+          onKeyDown={event => {
+            if (compact && event.key === 'Escape') minimize();
+          }}
+        >
+          <header className="chat-head">
+            <div>
+              <h2 id="chat-title">Assistant</h2>
+              <p className="mono">{dashboard.tabLabel} · {customer.date}</p>
+            </div>
+            <button
+              type="button"
+              ref={closeChat}
+              className="icon-button quiet minimize"
+              aria-label="Hide assistant"
+              title="Hide assistant"
+              onClick={minimize}
+            >
+              <PanelRightClose size={16} aria-hidden="true" />
+            </button>
+          </header>
+
+          <div ref={log} className="conversation" role="log" aria-label="Conversation" aria-live="polite">
+            {!turns.length && (
+              <div className="intro">
+                <h3>Ask anything</h3>
+                <p>Query live Oracle metrics, request custom charts, ask analytical questions, or recolor any widget.</p>
+              </div>
+            )}
+
+            {turns.map((turn, index) => (
+              <article
+                key={index}
+                className={'turn ' + (turn.actor === 'You' ? 'analyst' : 'assistant-turn')}
+              >
+                <strong>{turn.actor}</strong>
+                <p>{turn.text}</p>
+              </article>
+            ))}
+
+            {busy && (
+              <div className="thinking-bar" role="status" aria-label="Generating answer">
+                <span className="shimmer-track" />
+                <span>Analyzing Oracle records…</span>
+              </div>
+            )}
+
+            {!!activity.length && (
+              <details className="activity">
+                <summary>Trace ({activity.length})</summary>
+                <ul>
+                  {activity.map((step, index) => (
+                    <li key={index}>{step.detail}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+
+          <div className="chat-input">
+            {!turns.length && (
+              <div className="suggestions">
+                {dashboard.defaultPrompts
+                  .filter(item => !/(?:test safe|weather)/i.test(item))
+                  .slice(0, 3)
+                  .map(item => (
+                    <button
+                      key={item}
+                      type="button"
+                      className="quiet"
+                      onClick={() => {
+                        void ask(item);
+                      }}
+                    >
+                      {item}
+                    </button>
+                  ))}
+              </div>
+            )}
+
+            <form
+              className="compose"
+              onSubmit={event => {
+                event.preventDefault();
+                void ask();
+              }}
+            >
+              <label className="visually-hidden" htmlFor="question">Ask a banking question</label>
+              <textarea
+                ref={question}
+                id="question"
+                value={prompt}
+                maxLength={2000}
+                rows={2}
+                placeholder="Ask a metric, custom query, or 'show labels, sort desc, color red'…"
+                onChange={event => setPrompt(event.target.value)}
+                onKeyDown={event => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void ask();
+                  }
+                }}
+              />
+              <button
+                type="submit"
+                className={'primary submit-btn ' + (busy ? 'is-loading' : '')}
+                disabled={busy || !prompt.trim()}
+                aria-label="Send question"
+              >
+                {busy ? '…' : <ArrowUp size={15} aria-hidden="true" />}
+              </button>
+            </form>
+
+            <details className="direct">
+              <summary>Metric catalog</summary>
+              <div className="catalog">
+                <label className="visually-hidden" htmlFor="metric-choice">Approved metric</label>
+                <select id="metric-choice" value={chosenMetric} onChange={event => setChosenMetric(event.target.value)}>
+                  <option value="">Choose a metric</option>
+                  {metrics.map(metric => (
+                    <option key={metric.id} value={metric.id}>{metric.title}</option>
+                  ))}
+                </select>
+                <button type="button" disabled={!chosenMetric || busy} onClick={() => void ask('', [chosenMetric])}>
+                  Open
+                </button>
+                <button type="button" disabled={busy} onClick={() => void ask('show everything')}>
+                  Open all
+                </button>
+              </div>
+            </details>
+          </div>
+        </aside>
+      )}
+
+      {legalDoc && <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
+    </div>
+  );
+}
