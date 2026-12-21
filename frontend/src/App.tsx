@@ -1147,9 +1147,6 @@ export default function App() {
               </button>
             )}
             <h1>{dashboard.tabLabel}</h1>
-            <span className="workspace-count mono">
-              {displayed.length} {displayed.length === 1 ? 'widget' : 'widgets'}
-            </span>
           </div>
 
           <div className="workspace-bar-right">
