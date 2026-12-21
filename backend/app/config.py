@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     # Keycloak OIDC (Authlib)
     auth_enabled: bool = False
     keycloak_server_metadata_url: str = (
-        "http://localhost:8080/realms/banking/.well-known/openid-configuration"
+        "http://localhost:8082/realms/banking/.well-known/openid-configuration"
     )
     keycloak_client_id: str = "banking-dashboard"
     keycloak_client_secret: str = ""
