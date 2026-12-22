@@ -41,7 +41,10 @@ Flags:
 .\setup_and_run.bat -Local       # Run Vite on :5173 with the same Docker backend
 .\setup_and_run.bat -SkipPrompt  # Use the existing Oracle configuration
 .\setup_and_run.bat -NoBrowser   # Complete setup and health checks without opening a tab
+.\setup_and_run.bat -DockerOllama # Run the models inside Docker
 ```
+
+Docker Ollama is reachable from the backend at `ollama:11434`. The Windows Ollama application can run alongside it. To use the container with manual Compose commands, set `LLM_BASE_URL=http://ollama:11434/v1` and `EMBEDDING_BASE_URL=http://ollama:11434/api/embed` in the root `.env` and start the `ai` profile. Use `docker compose exec ollama ollama list` to inspect the container's models.
 
 The optional executable also uses the same setup script. Compile it locally from the project directory.
 ```powershell

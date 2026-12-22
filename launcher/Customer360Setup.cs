@@ -29,6 +29,7 @@ namespace Customer360Launcher
                 { "--skip-prompt", "-SkipPrompt" },
                 { "--update", "-Update" },
                 { "--no-browser", "-NoBrowser" },
+                { "--docker-ollama", "-DockerOllama" },
             };
             var arguments = new List<string>
             {
@@ -39,7 +40,7 @@ namespace Customer360Launcher
                 string setupSwitch;
                 if (!switches.TryGetValue(argument, out setupSwitch))
                 {
-                    Console.Error.WriteLine("Unknown setup option. Use --check-only, --local, --skip-prompt, --update, or --no-browser.");
+                    Console.Error.WriteLine("Unknown setup option. Use --check-only, --local, --skip-prompt, --update, --no-browser, or --docker-ollama.");
                     return 1;
                 }
                 arguments.Add(setupSwitch);

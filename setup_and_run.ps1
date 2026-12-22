@@ -4,7 +4,8 @@ param(
     [switch]$Local,
     [switch]$SkipPrompt,
     [switch]$Update,
-    [switch]$NoBrowser
+    [switch]$NoBrowser,
+    [switch]$DockerOllama
 )
 
 $ErrorActionPreference = 'Stop'
@@ -144,12 +145,12 @@ function Set-OracleCredentials($Config) {
 }
 
 function Initialize-Models($Config) {
-    $localLlm = $Config.LLM_BASE_URL -in @('http://host.docker.internal:11434/v1', 'http://ollama:11434/v1')
-    $localEmbed = $Config.EMBEDDING_BASE_URL -in @('http://host.docker.internal:11434/api/embed', 'http://ollama:11434/api/embed')
+    $localLlm = $DockerOllama -or $Config.LLM_BASE_URL -in @('http://host.docker.internal:11434/v1', 'http://ollama:11434/v1')
+    $localEmbed = $DockerOllama -or $Config.EMBEDDING_BASE_URL -in @('http://host.docker.internal:11434/api/embed', 'http://ollama:11434/api/embed')
     if (-not ($localLlm -or $localEmbed)) { return }
 
     $base = 'http://127.0.0.1:11434'
-    $managed = ($Config.LLM_BASE_URL -eq 'http://ollama:11434/v1' -or
+    $managed = ($DockerOllama -or $Config.LLM_BASE_URL -eq 'http://ollama:11434/v1' -or
         $Config.EMBEDDING_BASE_URL -eq 'http://ollama:11434/api/embed' -or
         [bool](& docker compose ps --status running --quiet ollama))
     if (-not $managed) {
