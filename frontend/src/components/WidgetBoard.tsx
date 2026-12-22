@@ -9,7 +9,7 @@ type Box = Size & Pos;
 type Pointer = { id: number; x: number; y: number };
 
 const MARGIN = 22;
-const MARGIN_TOP = 88;
+const MARGIN_TOP = 98;
 const GAP = 16;
 const HOME: Camera = { x: 0, y: 0, zoom: 1 };
 const MIN_SIZE: Size = { width: 150, height: 150 };

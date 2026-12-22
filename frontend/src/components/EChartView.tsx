@@ -118,7 +118,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     borderWidth: 1,
     padding: [8, 12],
     extraCssText: 'box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24); border-radius: 6px;',
-    textStyle: { color: '#fafafa', fontSize: 12, fontFamily: "'SF Pro Display', system-ui, -apple-system, sans-serif" },
+    textStyle: { color: '#fafafa', fontSize: 14, fontFamily: "'SF Pro Display', system-ui, -apple-system, sans-serif" },
   };
 
   if (widget.chartType === 'donut') {
@@ -143,7 +143,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
           return `${p.name ?? ''}\n${Number(p.value ?? 0).toLocaleString()}${unit} (${p.percent ?? 0}%)`;
         },
       },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 11, color: axisColor }, itemWidth: 10, itemHeight: 10, itemGap: 12 },
+      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10, itemGap: 12 },
       series: [
         {
           type: 'pie',
@@ -155,7 +155,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
           animationEasing: 'cubicOut',
           animationDuration: reducedMotion ? 0 : 880,
           itemStyle: { borderRadius: 4, borderColor, borderWidth: 2 },
-          label: { show: showLabels, formatter: '{b}: {d}%', fontSize: 10, color: axisColor },
+          label: { show: showLabels, formatter: '{b}: {d}%', fontSize: 12, color: axisColor },
           emphasis: { scale: true, scaleSize: 6 },
           data,
         },
@@ -169,8 +169,8 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
             position: 'center',
             formatter: `{t|${formatCompactNum(donutTotal)}}\n{s|Total}`,
             rich: {
-              t: { fontSize: 15, fontWeight: 700, color: isDark ? '#fafafa' : '#09090b', lineHeight: 20 },
-              s: { fontSize: 10, color: axisColor, lineHeight: 14 },
+              t: { fontSize: 17, fontWeight: 700, color: isDark ? '#fafafa' : '#09090b', lineHeight: 20 },
+              s: { fontSize: 12, color: axisColor, lineHeight: 14 },
             },
           },
           itemStyle: { color: 'transparent' },
@@ -189,7 +189,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
       grid: { left: 12, right: 54, top: 12, bottom: 16, containLabel: true },
       xAxis: {
         type: 'value',
-        axisLabel: { fontSize: 10, color: axisColor, formatter: compactAxisFmt },
+        axisLabel: { fontSize: 12, color: axisColor, formatter: compactAxisFmt },
         splitLine: { show: showGrid, lineStyle: { type: 'dashed', color: gridColor } },
       },
       yAxis: {
@@ -198,7 +198,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
         data: widget.labels,
         axisLine: { lineStyle: { color: gridColor } },
         axisTick: { show: false },
-        axisLabel: { fontSize: 11, color: isDark ? '#e4e4e7' : '#18181b', width: 128, overflow: 'truncate' },
+        axisLabel: { fontSize: 13, color: isDark ? '#e4e4e7' : '#18181b', width: 128, overflow: 'truncate' },
       },
       series: [
         {
@@ -210,7 +210,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
             show: disp?.showLabels ?? true,
             position: 'right',
             formatter: (params: unknown) => `${formatCompactNum(Number((params as { value?: number }).value ?? 0))}${unit}`,
-            fontSize: 10,
+            fontSize: 12,
             color: axisColor,
             fontWeight: 600,
           },
@@ -224,18 +224,18 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     return {
       ...anim,
       tooltip: { ...tooltipBase, trigger: 'axis' },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 11, color: axisColor }, itemWidth: 12, itemHeight: 3 },
+      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 12, itemHeight: 3 },
       grid: { left: 12, right: 18, top: 18, bottom: showLegend ? 38 : (denseXAxis ? 34 : 20), containLabel: true },
       xAxis: {
         type: 'category',
         data: widget.labels,
         axisLine: { lineStyle: { color: gridColor } },
         axisTick: { show: false },
-        axisLabel: { fontSize: 10, color: axisColor, rotate: denseXAxis ? 28 : 0, hideOverlap: true },
+        axisLabel: { fontSize: 12, color: axisColor, rotate: denseXAxis ? 28 : 0, hideOverlap: true },
       },
       yAxis: {
         type: 'value',
-        axisLabel: { fontSize: 10, color: axisColor, formatter: compactAxisFmt },
+        axisLabel: { fontSize: 12, color: axisColor, formatter: compactAxisFmt },
         splitLine: { show: showGrid, lineStyle: { type: 'dashed', color: gridColor } },
       },
       series: widget.series.map((s, idx) => {
@@ -264,7 +264,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
           symbolSize: 6,
           lineStyle: { width: 2.5, color: widget.seriesColors?.[idx] ?? seriesGrad ?? horizontalFill ?? lineColor },
           itemStyle: { color: widget.seriesColors?.[idx] ?? seriesGrad ?? stops[0] ?? lineColor, borderColor, borderWidth: 1.5 },
-          label: { show: showLabels, position: 'top', formatter: (params: unknown) => `${formatCompactNum(Number((params as { value?: number }).value ?? 0))}${unit}`, fontSize: 9, color: axisColor },
+          label: { show: showLabels, position: 'top', formatter: (params: unknown) => `${formatCompactNum(Number((params as { value?: number }).value ?? 0))}${unit}`, fontSize: 11, color: axisColor },
           areaStyle: areaFill ? { color: softArea } : undefined,
           data: !widget.seriesColors?.[idx] && !seriesGrad && stops.length >= 2
             ? s.data.map((value, ptIdx) => ({
@@ -281,16 +281,16 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     return {
       ...anim,
       tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 11, color: axisColor }, itemWidth: 10, itemHeight: 10 },
+      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
       grid: { left: 10, right: 16, top: 16, bottom: showLegend ? 34 : 18, containLabel: true },
-      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: { fontSize: 10, color: axisColor } },
-      yAxis: { type: 'value', axisLabel: { fontSize: 10, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
+      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: { fontSize: 12, color: axisColor } },
+      yAxis: { type: 'value', axisLabel: { fontSize: 12, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
       series: widget.series.map((s, idx) => ({
         name: s.name,
         type: 'bar',
         stack: 'total',
         barMaxWidth: 32,
-        label: { show: showLabels, fontSize: 9, color: '#fafafa' },
+        label: { show: showLabels, fontSize: 11, color: '#fafafa' },
         itemStyle: {
           color: widget.seriesColors?.[idx]
             ?? (stops.length >= 2 && widget.series.length > 1
@@ -306,12 +306,12 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     return {
       ...anim,
       tooltip: { ...tooltipBase, trigger: 'axis' },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 11, color: axisColor }, itemWidth: 10, itemHeight: 10 },
+      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
       grid: { left: 10, right: 16, top: 18, bottom: showLegend ? 34 : 18, containLabel: true },
-      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: { fontSize: 10, color: axisColor } },
+      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: { fontSize: 12, color: axisColor } },
       yAxis: [
-        { type: 'value', axisLabel: { fontSize: 10, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
-        { type: 'value', axisLabel: { fontSize: 10, color: axisColor }, splitLine: { show: false } },
+        { type: 'value', axisLabel: { fontSize: 12, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
+        { type: 'value', axisLabel: { fontSize: 12, color: axisColor }, splitLine: { show: false } },
       ],
       series: widget.series.map((s, idx) => {
         const c = widget.seriesColors?.[idx] ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]);
@@ -322,7 +322,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
               yAxisIndex: 1,
               smooth: smoothLine ? 0.35 : false,
               symbolSize: 5,
-              label: { show: showLabels, position: 'top', fontSize: 9, color: axisColor },
+              label: { show: showLabels, position: 'top', fontSize: 11, color: axisColor },
               lineStyle: { width: 2, color: widget.seriesColors?.[idx] ?? horizontalFill ?? c },
               itemStyle: { color: widget.seriesColors?.[idx] ?? stops[0] ?? c },
               data: s.data,
@@ -331,7 +331,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
               name: s.name,
               type: 'bar',
               barMaxWidth: 26,
-              label: { show: showLabels, position: 'top', fontSize: 9, color: axisColor },
+              label: { show: showLabels, position: 'top', fontSize: 11, color: axisColor },
               itemStyle: { color: widget.seriesColors?.[idx] ?? verticalFill ?? c, borderRadius: [3, 3, 0, 0] },
               data: s.data,
             };
@@ -342,18 +342,18 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
   return {
     ...anim,
     tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-    legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 11, color: axisColor }, itemWidth: 10, itemHeight: 10 },
+    legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
     grid: { left: 12, right: 18, top: 20, bottom: showLegend ? 38 : (denseXAxis ? 34 : 20), containLabel: true },
     xAxis: {
       type: 'category',
       data: widget.labels,
       axisLine: { lineStyle: { color: gridColor } },
       axisTick: { show: false },
-      axisLabel: { fontSize: 10, color: axisColor, rotate: denseXAxis ? 28 : 0, width: 88, overflow: 'truncate', hideOverlap: true },
+      axisLabel: { fontSize: 12, color: axisColor, rotate: denseXAxis ? 28 : 0, width: 88, overflow: 'truncate', hideOverlap: true },
     },
     yAxis: {
       type: 'value',
-      axisLabel: { fontSize: 10, color: axisColor, formatter: compactAxisFmt },
+      axisLabel: { fontSize: 12, color: axisColor, formatter: compactAxisFmt },
       splitLine: { show: showGrid, lineStyle: { type: 'dashed', color: gridColor } },
     },
     series: widget.series.map((s, idx) => {
@@ -368,7 +368,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
           show: showLabels,
           position: 'top',
           formatter: (params: unknown) => `${formatCompactNum(Number((params as { value?: number }).value ?? 0))}${unit}`,
-          fontSize: 9,
+          fontSize: 11,
           color: axisColor,
           fontWeight: 600,
         },
