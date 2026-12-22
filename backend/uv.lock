@@ -4,8 +4,8 @@ requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
     "python_full_version >= '3.12' and python_full_version < '3.15' and platform_python_implementation != 'PyPy' and sys_platform == 'emscripten'",
-    "(python_full_version >= '3.12' and python_full_version < '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten') or (python_full_version < '3.12' and platform_python_implementation != 'PyPy')",
     "python_full_version >= '3.12' and platform_python_implementation == 'PyPy' and sys_platform == 'emscripten'",
+    "(python_full_version >= '3.12' and python_full_version < '3.15' and platform_python_implementation != 'PyPy' and sys_platform != 'emscripten') or (python_full_version < '3.12' and platform_python_implementation != 'PyPy')",
     "(python_full_version < '3.12' and platform_python_implementation == 'PyPy') or (platform_python_implementation == 'PyPy' and sys_platform != 'emscripten')",
 ]
 
@@ -87,6 +87,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "redis" },
     { name = "sqlalchemy" },
+    { name = "waitress" },
 ]
 
 [package.dev-dependencies]
@@ -112,6 +113,7 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.7.0" },
     { name = "redis", specifier = ">=5.2.1" },
     { name = "sqlalchemy", specifier = ">=2.0.36" },
+    { name = "waitress", specifier = ">=3.0.2" },
 ]
 
 [package.metadata.requires-dev]
@@ -1788,6 +1790,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/1f/46/91b69c3d33611ca1857da894071edaed9efd55153de2fd1058907b49d17f/uuid_utils-1.3.0-pp311-pypy311_pp73-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:768da1711c9c4c88b42cad18b463dc57eb9fea2924768f7634997d6c3b35418c", size = 442471, upload-time = "2026-11-27T20:42:42.882Z" },
     { url = "https://files.pythonhosted.org/packages/56/4e/a28a6d8d0aa4b6588971b7a2a445536da10f6e2981bfa0819c964c6c0c82/uuid_utils-1.3.0-pp311-pypy311_pp73-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:c985c9ca5a52a47f04cb84023f5e28c214bba6fac67e316f67ca3ff64fa6c073", size = 330579, upload-time = "2026-11-27T20:42:44.132Z" },
     { url = "https://files.pythonhosted.org/packages/d1/52/4e5db6c221e09205afcd8e83bf5f1430d3475ecd85733b82644a864e3ae4/uuid_utils-1.3.0-pp311-pypy311_pp73-win_amd64.whl", hash = "sha256:e59c737dbb0d5d6bf2f47fdb4150b0f1b0050bf0cfccd8fdb7ca0a743c8fc99e", size = 186050, upload-time = "2026-11-27T20:42:45.245Z" },
+]
+
+[[package]]
+name = "waitress"
+version = "3.0.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/cb/04ddb054f45faa306a230769e868c28b8065ea196891f09004ebace5b184/waitress-3.0.2.tar.gz", hash = "sha256:682aaaf2af0c44ada4abfb70ded36393f0e307f4ab9456a215ce0020baefc31f", size = 179901, upload-time = "2024-11-16T20:02:35.195Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8d/57/a27182528c90ef38d82b636a11f606b0cbb0e17588ed205435f8affe3368/waitress-3.0.2-py3-none-any.whl", hash = "sha256:c56d67fd6e87c2ee598b76abdd4e96cfad1f24cacdea5078d382b1f9d7b5ed2e", size = 56232, upload-time = "2024-11-16T20:02:33.858Z" },
 ]
 
 [[package]]

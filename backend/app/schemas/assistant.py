@@ -30,6 +30,7 @@ class AssistantQueryRequest(BaseModel):
     chart_override: str = "auto"
     width_override: str = "auto"
     force_fallback: bool = False
+    narrate: bool = True
     as_of_date: date = date(2025, 12, 31)
     demo: bool = False
     metric_ids: list[str] = Field(default_factory=list, max_length=16)

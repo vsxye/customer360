@@ -19,6 +19,7 @@ from app.services.widget_catalog import (  # noqa: E402
     parse_route,
     router_input,
 )
+from banking_curriculum import curriculum  # noqa: E402
 
 TRAIN_REFUSALS = (
     "Who will win the football match?",
@@ -74,11 +75,13 @@ HELDOUT = {
     "mkt-deposit-mix": "How is the deposit base split by type?",
     "mkt-retail-status": "Compare dormant and active retail customers",
     "mkt-deposit-growth": "How quickly are deposits increasing?",
+    "mkt-dormant-by-branch": "Which locations have the most dormant accounts on the books?",
     "crd-npl-branch": "Find branches with high levels of non-performing loans",
     "crd-arrears-branch": "Where are past-due amounts concentrated by branch?",
     "crd-loans-branch": "Compare loans originated across individual branches",
-    "agb-top-inflow": "Which agents are bringing in most cash?",
+    "agb-top-inflow": "Which branches brought in the most credited cash this month?",
     "agb-branch-deposits": "Rank branches by money deposited",
+    "agb-inflow-by-account-currency": "Separate incoming deposits by the currency of each credited account",
 }
 
 
@@ -141,24 +144,29 @@ def target(ids):
 def encoded(rows, tokenizer):
     from datasets import Dataset
 
-    records = []
-    for dashboard, prompt, ids in rows:
-        head = tokenizer.apply_chat_template(
-            [
-                {"role": "system", "content": ROUTER_SYSTEM},
-                {"role": "user", "content": router_input(dashboard, prompt)},
-            ],
-            tokenize=False,
-            add_generation_prompt=True,
-        )
-        prefix = tokenizer.encode(head, add_special_tokens=False)
-        completion = tokenizer.encode(target(ids), add_special_tokens=False) + [tokenizer.eos_token_id]
-        records.append({
-            "input_ids": prefix + completion,
-            "labels": [-100] * len(prefix) + completion,
-            "attention_mask": [1] * (len(prefix) + len(completion)),
-        })
-    return Dataset.from_list(records)
+    def records():
+        for start in range(0, len(rows), 512):
+            batch = rows[start:start + 512]
+            heads = tokenizer.apply_chat_template(
+                [
+                    [{"role": "system", "content": ROUTER_SYSTEM},
+                     {"role": "user", "content": router_input(dashboard, prompt)}]
+                    for dashboard, prompt, _ in batch
+                ],
+                tokenize=True,
+                return_dict=False,
+                add_generation_prompt=True,
+            )
+            answers = tokenizer([target(ids) for _, _, ids in batch], add_special_tokens=False)["input_ids"]
+            for prefix, answer in zip(heads, answers, strict=True):
+                completion = [*answer, tokenizer.eos_token_id]
+                yield {
+                    "input_ids": prefix + completion,
+                    "labels": [-100] * len(prefix) + completion,
+                    "attention_mask": [1] * (len(prefix) + len(completion)),
+                }
+
+    return Dataset.from_generator(records)
 
 
 def measure(rows, predict):
@@ -238,6 +246,13 @@ def train(args, train_rows, validation):
     )
 
     class CompletionTrainer(Trainer):
+        def _get_train_sampler(self, train_dataset=None):
+            if args.examples_per_stage:
+                from torch.utils.data import SequentialSampler
+
+                return SequentialSampler(self.train_dataset if train_dataset is None else train_dataset)
+            return super()._get_train_sampler(train_dataset)
+
         def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
             # Avoid allocating the vocabulary projection for prompt tokens.
             base = model.base_model.model
@@ -280,10 +295,14 @@ def train(args, train_rows, validation):
             output_dir=str(args.output / "checkpoints"), num_train_epochs=args.epochs,
             per_device_train_batch_size=args.batch, per_device_eval_batch_size=args.batch,
             gradient_accumulation_steps=2, bf16=True, learning_rate=args.learning_rate,
-            eval_strategy="epoch", save_strategy="epoch", save_total_limit=2,
-            prediction_loss_only=True, load_best_model_at_end=True, report_to="none",
-            gradient_checkpointing=True, gradient_checkpointing_kwargs={"use_reentrant": False},
-            optim="paged_adamw_8bit", logging_steps=5, disable_tqdm=True,
+            eval_strategy="steps" if args.examples_per_stage else "epoch",
+            eval_steps=max(1, args.examples_per_stage // (args.batch * 2)),
+            save_strategy="steps" if args.examples_per_stage else "epoch",
+            save_steps=max(1, args.examples_per_stage // (args.batch * 2)),
+            save_total_limit=2, prediction_loss_only=True, load_best_model_at_end=not args.examples_per_stage,
+            report_to="none", gradient_checkpointing=True,
+            gradient_checkpointing_kwargs={"use_reentrant": False},
+            optim="paged_adamw_8bit", logging_steps=10, disable_tqdm=True,
             dataloader_pin_memory=False,
         ),
     )
@@ -305,11 +324,19 @@ def main():
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--init-adapter", type=Path, help="Continue from a compatible banking adapter")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--examples-per-stage", type=int, default=0,
+                        help="Train on this many synthetic examples in each of ten ordered stages")
+    parser.add_argument("--continuation-corpus", action="store_true",
+                        help="Use disjoint custom-workbench wording for a second pass through the ten stages")
     parser.add_argument("--evaluate-only", action="store_true")
     parser.add_argument("--export-only", action="store_true")
     parser.add_argument("--gguf-converter", type=Path, help="Path to llama.cpp convert_hf_to_gguf.py")
     parser.add_argument("--quantizer", type=Path, help="Path to the llama-quantize executable")
     args = parser.parse_args()
+    if args.examples_per_stage and (args.examples_per_stage < 0 or args.examples_per_stage % (args.batch * 2)):
+        parser.error("Use a positive stage size divisible by twice the batch size.")
+    if args.continuation_corpus and (not args.init_adapter or not args.examples_per_stage):
+        parser.error("The continuation curriculum requires an initial adapter and a stage size.")
     if args.evaluate_only and args.export_only:
         parser.error("Choose either --evaluate-only or --export-only.")
     if not args.evaluate_only and (
@@ -320,6 +347,23 @@ def main():
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     args.output.mkdir(parents=True, exist_ok=True)
     train_rows, validation, holdout, safety = prepare()
+    if args.examples_per_stage:
+        train_rows = []
+        manifest = {}
+        for stage, rows in curriculum(args.examples_per_stage, continuation=args.continuation_corpus):
+            print(f"   Curriculum: {stage} ({len(rows):,} examples)")
+            train_rows.extend(rows)
+            manifest[stage] = len(rows)
+        validation = [
+            row for _, rows in curriculum(40, validation=True, continuation=args.continuation_corpus) for row in rows
+        ]
+        train_keys = {(d, normalize_query(p)) for d, p, _ in train_rows}
+        assert len(train_keys) == len(train_rows)
+        if args.continuation_corpus:
+            assert all("custom workbench" in prompt for _, prompt, _ in train_rows)
+        assert train_keys.isdisjoint((d, normalize_query(p)) for d, p, _ in [*validation, *holdout, *safety])
+        assert all(set(ids) <= set(DASHBOARD_ALL_WIDGETS[d]) for d, _, ids in train_rows)
+        (args.output / "curriculum.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     training_log = args.output / "training.json"
     if not args.evaluate_only and not args.export_only:
         log = train(args, train_rows, validation)

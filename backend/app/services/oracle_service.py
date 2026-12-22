@@ -29,13 +29,13 @@ def get_thin_pool() -> oracledb.ConnectionPool:
                 user=settings.oracle_user,
                 password=settings.oracle_password,
                 dsn=settings.oracle_dsn,
-                min=1,
-                max=6,
-                increment=1,
+                min=2,
+                max=10,
+                increment=2,
                 tcp_connect_timeout=5.0,
                 retry_count=0,
                 getmode=oracledb.POOL_GETMODE_TIMEDWAIT,
-                wait_timeout=4000,
+                wait_timeout=5000,
             )
     return _pool
 
@@ -50,7 +50,7 @@ def _serialize_value(val: Any) -> Any:
 
 def check_oracle() -> str:
     if not is_oracle_configured():
-        return f"not configured (DSN ready: {settings.oracle_dsn or 'unset'}, set ORACLE_USER/ORACLE_PASSWORD)"
+        return "not configured"
     try:
         pool = get_thin_pool()
         with pool.acquire() as conn:
@@ -58,7 +58,7 @@ def check_oracle() -> str:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1 FROM DUAL")
                 cur.fetchone()
-        return f"connected ({settings.oracle_dsn}, python-oracledb thin mode)"
+        return "connected (python-oracledb thin mode)"
     except Exception as exc:
         return f"unreachable ({type(exc).__name__}; safe fallback active)"
 

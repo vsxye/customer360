@@ -147,7 +147,7 @@ export function AccountGate({
             <div className="field-grid">
               <div className="field">
                 <label htmlFor="gate-cif">CIF / Customer No <span className="req">*</span></label>
-                <input id="gate-cif" value={cif} onChange={(e) => setCif(e.target.value)} placeholder="1169518" required />
+                <input id="gate-cif" value={cif} onChange={(e) => setCif(e.target.value)} placeholder="Enter customer number" required />
               </div>
               <div className="field">
                 <label htmlFor="gate-account">Account No</label>

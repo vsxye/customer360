@@ -1,105 +1,333 @@
-"""Live end-to-end verification against real Oracle, pgvector, Redis, and Qwen 2.5 7B.
-
-Also verifies Keycloak auth enforcement (HTTP 401) on the live running server at port 8001.
-"""
-
+"""Verify the live auth, Oracle reports, and custom views over HTTP."""
 from __future__ import annotations
 
-import sys
-import time
+import argparse
+import json
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from html import unescape
+from pathlib import Path
+from threading import local
+from time import monotonic
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
-from app.config import settings
-from app.main import create_app
+DATE = "2025-12-31"
+TABS = (
+    ("customer-360", "accounts and balances", "c360-accounts"),
+    ("ceo", "non-performing loans by segment", "ceo-npl-segment"),
+    ("cfo", "branch profitability", "cfo-branch-profit"),
+    ("rm", "portfolio deposit trend", "rm-deposit-trend"),
+    ("head-of-business", "HNI deposit balances", "hob-deposit-trend"),
+    ("marketing", "retail deposit growth", "mkt-deposit-growth"),
+    ("credit", "past due by branch", "crd-arrears-branch"),
+    ("agency-banking", "deposit inflows", "agb-top-inflow"),
+)
+STAGES = (
+    "all tabs", "multi-metric", "reporting date", "follow-up", "gradient styles",
+    "custom ranking", "combined filters", "valid empty custom views", "false positives", "decision support",
+    "alternate ranking measures", "three simultaneous filters", "numeric empty views",
+    "unsupported custom requests", "styled custom views",
+)
+CUSTOMER_RESOURCES = (
+    "profile", "accounts", "loans", "kpis", "summary", "deposit-history", "inflow-outflow",
+    "delinquency", "cross-border", "transaction-channels", "credit-utilisation",
+)
+PREFIXES = ("Show", "Bring up", "Pull up", "Display", "Give me", "Open", "Please show", "Let me see")
+CONTEXTS = ("morning review", "hand-off", "branch briefing", "close checklist", "management pack", "portfolio review")
 
-BASE = "http://127.0.0.1:8001/api"
+
+def sign_in(base, keycloak):
+    with httpx.Client(base_url=base, follow_redirects=True, timeout=30, trust_env=False) as client:
+        page = client.get("/api/auth/login")
+        form = re.search(r'<form\b[^>]*\bid="kc-form-login"[^>]*\baction="([^"]+)"', page.text)
+        if not form:
+            raise RuntimeError(f"Keycloak sign-in form unavailable (HTTP {page.status_code}).")
+        target = urljoin(str(page.url), unescape(form[1]))
+        target_origin = urlsplit(target)
+        allowed_origin = urlsplit(keycloak)
+        if (target_origin.scheme, target_origin.netloc) != (allowed_origin.scheme, allowed_origin.netloc):
+            raise RuntimeError("Keycloak form origin differs from the configured sign-in origin.")
+        if target_origin.hostname in {"localhost", "127.0.0.1"} and target_origin.scheme == "http":
+            # Browsers accept Keycloak's secure login cookies on localhost. HTTPX uses CookieJar.
+            for cookie in client.cookies.jar:
+                if cookie.name in {"AUTH_SESSION_ID", "KC_RESTART"}:
+                    cookie.secure = False
+        logged_in = client.post(target, data={
+            "username": os.environ["BANKING_SMOKE_USER"],
+            "password": os.environ["BANKING_SMOKE_PASSWORD"],
+        })
+        if logged_in.is_error:
+            raise RuntimeError(f"Keycloak sign-in returned HTTP {logged_in.status_code}.")
+        identity = client.get("/api/auth/me").json()
+        if not identity.get("authenticated"):
+            raise RuntimeError("No authenticated Keycloak session was established.")
+        return client.cookies.get("session")
 
 
-def main() -> int:
-    # 1. Verify live HTTP server health & Keycloak auth enforcement
-    health = httpx.get(f"{BASE}/health", timeout=10.0).json()
-    print("LIVE_HEALTH:", health)
-    model_health = httpx.get(f"{BASE}/health/model", timeout=15.0).json()
-    print("LIVE_MODEL_HEALTH:", model_health)
-    schema = httpx.get(f"{BASE}/schema/summary", timeout=10.0).json()
-    print(
-        f"LIVE_SCHEMA: {schema['schema']} | tables={schema['table_count']} "
-        f"views={schema['view_count']} detailed={schema['indexed_detailed_objects']}"
-    )
+def request_case(stage, index, branch_name, currency="MWK"):
+    dashboard, phrase, wid = TABS[index % len(TABS)]
+    prefix = PREFIXES[(index // len(TABS)) % len(PREFIXES)]
+    context = CONTEXTS[(index // 64) % len(CONTEXTS)]
+    base = f"{prefix} {phrase} for our {context} (case {index + 1})"
+    extra = {}
+    if stage == 1:
+        second = "loan position" if wid == "c360-accounts" else "accounts and balances"
+        base += f" and {second}"
+    if stage == 2:
+        base += f" as of {DATE}"
+    if stage == 3:
+        base = f"Show those as of {DATE} for the {context} (case {index + 1})"
+        extra["previous_metric_ids"] = [wid]
+    if stage == 4:
+        colors = ("navy, lime, cyan, and #a04fc9", "teal to amber via rose and #128acd")
+        base += f" with a gradient from {colors[(index // 7) % len(colors)]}"
+    if 5 <= stage <= 9:
+        dashboard, wid = "agency-banking", "agb-top-inflow"
+        ranked = 1 + index % 8
+        base = f'{prefix} top {ranked} deposit inflows, custom view for {context} (case {index + 1})'
+        if stage == 6:
+            base += f' where branch is "{branch_name}" and branch = "{branch_name}"'
+        if stage == 7:
+            base += ' where branch = "Branch outside this snapshot"'
+        if stage == 8:
+            unsupported = ("where device = KIOSK", "by agent", "by currency", "where currency > 2",
+                           f'where branch is "{branch_name}" or branch = "Other"')
+            base += " " + unsupported[index % len(unsupported)]
+        if stage == 9:
+            base = f"{prefix} deposit inflows for {context} (case {index + 1}) and tell me what should I investigate next"
+    if stage >= 10:
+        dashboard, wid = "agency-banking", "agb-top-inflow"
+        ranked = 1 + index % 8
+        base = f"{prefix} top {ranked} deposit inflows in a custom view for the {context} (case {index + 1})"
+        if stage == 10:
+            base += "; rank by transactions"
+        elif stage == 11:
+            wid = "agb-inflow-by-account-currency"
+            base = f'{prefix} deposit inflows by account currency for {context} (case {index + 1})'
+            base += f' where branch is "{branch_name}" and currency = {currency} and deposit inflow above MWK {1+index%100}'
+        elif stage == 12:
+            base += " where deposit inflow above MWK 999999999999999999"
+        elif stage == 13:
+            rejected = ("by agent", "where device = ATM", "where deposit inflow above unavailable",
+                        f'where branch is "{branch_name}" or branch = "Other"', "where account holder contains Example")
+            base += " " + rejected[index % len(rejected)]
+        elif stage == 14:
+            stops = ("navy, teal, salmon and hsl(280, 80%, 40%)", "gold to plum via #abc and rgb(15, 93, 42)")
+            base += " as a horizontal bar chart with a gradient from " + stops[index % 2]
+    return {"prompt": base, "dashboard_id": dashboard, **extra}, wid
 
-    if health["services"].get("auth") == "keycloak-enabled":
-        unauth = httpx.post(
-            f"{BASE}/assistant/query",
-            json={"cif": "1169518", "prompt": "show loans"},
-            timeout=5.0,
-        )
-        print(f"AUTH_ENFORCEMENT_CHECK: unauthenticated /api/assistant/query -> HTTP {unauth.status_code}")
-        if unauth.status_code != 401:
-            print("ERROR: Expected HTTP 401 when keycloak-enabled!")
-            return 1
 
-    # 2. Run in-process live service verification (real Oracle, Redis, pgvector, Qwen)
-    # Only sets auth_enabled=False inside this verification process memory (never touches .env or server).
-    settings.auth_enabled = False
-    client = create_app().test_client()
+def verdict(stage, response, required):
+    if response.status_code != 200:
+        return f"HTTP {response.status_code}"
+    data = response.json()
+    reports = data.get("datasets", {})
+    views = data.get("custom_widgets", [])
+    if stage in (8, 13):
+        return "unexpected report or view" if reports or views else None
+    if required not in data.get("widget_ids", []) or not reports:
+        return "wrong or missing metric"
+    if any(report.get("source") not in {"oracle-thin", "partial"} for report in reports.values()):
+        return "Oracle result unavailable"
+    if stage == 1 and len(reports) != 2:
+        return "combined metric missing or overmatched"
+    if stage == 2 and data.get("as_of_date") != DATE:
+        return "wrong as-of date"
+    if stage == 4 and not any(action.get("type") == "set_gradient" and len(action["palette"]) == 4
+                             for action in data.get("ui_actions", [])):
+        return "gradient does not have four stops"
+    if stage in (5, 6, 7):
+        if len(views) != 1 or views[0].get("id") not in reports:
+            return "expected custom widget missing"
+        if stage in (5, 6) and not views[0]["rows"]:
+            return "expected matching Oracle rows"
+        if stage == 7 and (views[0]["rows"] or not views[0].get("message")):
+            return "empty custom view mislabeled"
+    if stage == 9 and "prior period" not in data.get("summary", ""):
+        return "missing grounded follow-up"
+    if stage in (10, 11, 12, 14):
+        if len(views) != 1 or views[0].get("id") not in reports:
+            return "expected custom widget missing"
+        rows = views[0]["rows"]
+        if stage == 12 and (rows or not views[0].get("message")):
+            return "threshold empty view mislabeled"
+        if stage != 12 and not rows:
+            return "expected matching Oracle rows"
+        if stage == 10 and (views[0].get("primary_measure") != "transactions"
+                            or [row["transactions"] for row in rows] != sorted((row["transactions"] for row in rows), reverse=True)):
+            return "ranking used the wrong measure"
+        if stage == 14 and not any(action.get("type") == "set_gradient" and len(action["palette"]) == 4
+                                  for action in data.get("ui_actions", [])):
+            return "custom chart gradient does not have four stops"
+    return None
 
-    summary_r = client.get("/api/customers/1169518/summary?as_of_date=2025-12-31")
-    summary = summary_r.get_json()
-    prof = summary.get("profile") or {}
-    print(
-        f"\nCUSTOMER_SUMMARY ({summary_r.status_code}): source={summary.get('source')} "
-        f"name={prof.get('cust_name')} branch={prof.get('branch_name')} kyc={prof.get('kyc_details')} "
-        f"credit_rating={prof.get('credit_rating')} metrics={summary.get('metrics')}"
-    )
 
-    tests = [
-        ("UI_COLOR_RED", {"cif": "1169518", "dashboard_id": "customer-360", "prompt": "color the loan chart red", "as_of_date": "2025-12-31"}),
-        ("SECURITY_DROP", {"cif": "1169518", "dashboard_id": "customer-360", "prompt": "DROP TABLE tvmas_cas_details", "as_of_date": "2025-12-31"}),
-        ("MULTIPART_LIVE", {"cif": "1169518", "dashboard_id": "customer-360", "prompt": "show accounts, loans, and revenue contribution", "as_of_date": "2025-12-31"}),
-        ("OPEN_ENDED_QA", {"cif": "1169518", "dashboard_id": "ceo", "prompt": "What is NPL ratio and how should a bank monitor it?", "as_of_date": "2025-12-31"}),
-        ("CUSTOM_SQL_WIDGET", {"cif": "1169518", "dashboard_id": "ceo", "prompt": "top 5 branches by count of dormant accounts", "as_of_date": "2025-12-31"}),
-        ("CEO_SHOW_ALL", {"cif": "1169518", "dashboard_id": "ceo", "prompt": "show everything", "as_of_date": "2025-12-31"}),
-        ("CREDIT_SHOW_ALL", {"cif": "1169518", "dashboard_id": "credit", "prompt": "show everything", "as_of_date": "2025-12-31"}),
-        ("COMPOUND_COLOR_DATA", {"cif": "1169518", "dashboard_id": "customer-360", "prompt": "show loan position and color it crimson", "as_of_date": "2025-12-31"}),
-    ]
+def check_availability(base, keycloak, common, passes, report_path):
+    results = []
+    session_cookie = sign_in(base, keycloak)
+    refreshed = monotonic()
+    with httpx.Client(base_url=base, timeout=30, trust_env=False) as client:
+        for cycle in range(passes):
+            if monotonic() - refreshed > 150:
+                session_cookie = sign_in(base, keycloak)
+                refreshed = monotonic()
+            headers = {"Cookie": f"session={session_cookie}"}
+            started = monotonic()
+            failures = []
+            try:
+                services = client.get("/api/health").json()["services"]
+                for service in ("oracle", "postgres", "redis"):
+                    if not services[service].startswith("connected"):
+                        failures.append(f"{service} unavailable")
+                if services.get("auth") != "keycloak-enabled":
+                    failures.append("SSO unavailable")
+                model = client.get("/api/health/model").json()
+                for service in ("llm", "embedding"):
+                    if not model.get(service, "").startswith(("available", "connected", "online", "ready", "reachable")):
+                        failures.append(f"{service} unavailable")
+                denied = client.post("/api/assistant/query", json=common, headers={"Cookie": ""})
+                if denied.status_code != 401:
+                    failures.append("unauthenticated query returned a status other than 401")
+                if client.get("/api/query-registry", headers=headers).status_code != 403:
+                    failures.append("registry metadata visible to regular test identity")
+                resolved = client.post("/api/search/resolve", headers=headers, json={
+                    "identifier": common["cif"], "as_of_date": DATE,
+                })
+                if resolved.status_code != 200 or not resolved.json().get("verified"):
+                    failures.append("Oracle customer resolution unavailable")
+                for resource in CUSTOMER_RESOURCES:
+                    reply = client.get(f"/api/customers/{common['cif']}/{resource}", headers=headers,
+                                       params={"as_of_date": DATE})
+                    if reply.status_code != 200 or reply.json().get("source") not in {"oracle-thin", "partial"}:
+                        failures.append(f"{resource} unavailable")
+                for dashboard, _, _ in TABS:
+                    metrics = client.get(f"/api/dashboards/{dashboard}/metrics", headers=headers)
+                    query = client.post("/api/assistant/query", headers=headers, json={
+                        **common, "prompt": "show everything", "dashboard_id": dashboard,
+                    })
+                    if metrics.status_code != 200 or query.status_code != 200:
+                        failures.append(f"{dashboard} unavailable")
+                        continue
+                    listed = {metric["id"] for metric in metrics.json()["metrics"]}
+                    datasets = query.json()["datasets"]
+                    if listed != set(datasets) or any(data.get("source") not in {"oracle-thin", "partial"}
+                                                       for data in datasets.values()):
+                        failures.append(f"{dashboard} report coverage incomplete")
+                for stage in (10, 12, 13, 14):
+                    payload, wid = request_case(stage, cycle, "Unknown")
+                    response = client.post("/api/assistant/query", headers=headers, json={**common, **payload})
+                    problem = verdict(stage, response, wid)
+                    if problem:
+                        failures.append(f"{STAGES[stage]}: {problem}")
+            except (httpx.HTTPError, ValueError, KeyError) as error:
+                failures.append(type(error).__name__)
+            results.append({"cycle": cycle + 1, "failures": failures, "seconds": round(monotonic() - started, 2)})
+            passed = sum(not row["failures"] for row in results)
+            print(f"System pass {cycle + 1}/{passes}: {len(failures)} issue(s)", flush=True)
+            report_path.write_text(json.dumps({"passed": passed, "cycles": results}, indent=2), encoding="utf-8")
+    return int(any(row["failures"] for row in results))
 
-    ok = summary_r.status_code == 200 and summary.get("source") == "oracle-thin"
-    for label, payload in tests:
-        t0 = time.perf_counter()
-        r = client.post("/api/assistant/query", json=payload)
-        elapsed = time.perf_counter() - t0
-        data = r.get_json()
-        trace_nodes = [s["node"] for s in data.get("trace", [])]
-        print(
-            f"\n[{label}] HTTP {r.status_code} ({elapsed:.1f}s) mode={data.get('mode')} "
-            f"fallback={data.get('used_fallback')} widgets={data.get('widget_ids')} "
-            f"custom={len(data.get('custom_widgets', []))} ui_actions={len(data.get('ui_actions', []))} "
-            f"trace={trace_nodes}"
-        )
-        if data.get("ui_actions"):
-            print("  ui_actions:", data["ui_actions"])
-        if data.get("custom_widgets"):
-            cw = data["custom_widgets"][0]
-            print(
-                f"  custom_widget: title={cw.get('title')!r} rows={len(cw.get('rows', []))} "
-                f"view={cw.get('view')} sql={cw.get('sql_summary')!r}"
-            )
-        print(f"  summary ({len(data.get('summary', ''))} chars): {data.get('summary', '')[:420]}")
-        if r.status_code != 200:
-            ok = False
-        if label == "SECURITY_DROP" and not data.get("used_fallback"):
-            ok = False
-        if label == "UI_COLOR_RED" and not data.get("ui_actions"):
-            ok = False
-        if label == "MULTIPART_LIVE" and len(data.get("widget_ids", [])) < 2:
-            ok = False
-        if label == "COMPOUND_COLOR_DATA" and (not data.get("ui_actions") or not data.get("widget_ids")):
-            ok = False
 
-    print(f"\nLIVE E2E RESULT: {'PASS' if ok else 'FAIL'}")
-    return 0 if ok else 1
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", default="http://localhost:5173")
+    parser.add_argument("--keycloak", default="http://localhost:8082")
+    parser.add_argument("--per-stage", type=int, default=10_000)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--custom-only", action="store_true", help="Run the five additional custom-view stages")
+    parser.add_argument("--stage", type=int, choices=range(1, len(STAGES) + 1),
+                        help="Replay just one previous live validation stage")
+    parser.add_argument("--health-passes", type=int, default=0,
+                        help="Run this many complete service, access, and dashboard checks")
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args()
+    cif = os.environ["BANKING_SMOKE_CIF"]
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,64}", cif):
+        raise ValueError("The live smoke fixture identifier is invalid.")
+    if urlsplit(args.base).hostname not in {"localhost", "127.0.0.1"}:
+        raise ValueError("Run the live load suite against the local workbench.")
+    assert date.fromisoformat(DATE).isoformat() == DATE
+    common = {"cif": cif, "as_of_date": DATE, "narrate": False}
+    if args.health_passes > 0:
+        return check_availability(args.base, args.keycloak, common, args.health_passes, args.report)
+    workers = local()
+    session_cookie = sign_in(args.base, args.keycloak)
+    refreshed = monotonic()
+    with httpx.Client(base_url=args.base, timeout=45, trust_env=False) as client:
+        health = client.get("/api/health").json()["services"]
+        if not health["oracle"].startswith("connected") or health["redis"] != "connected":
+            raise RuntimeError("This suite requires live Oracle and Redis.")
+        client.cookies.set("session", session_cookie)
+        placement_total = placements_with_rows = 0
+        for dashboard, _, _ in TABS:
+            result = client.post("/api/assistant/query", json={**common, "dashboard_id": dashboard, "prompt": "show everything"})
+            result.raise_for_status()
+            datasets = result.json()["datasets"]
+            if not datasets or any(data["source"] not in {"oracle-thin", "partial"} for data in datasets.values()):
+                raise RuntimeError(f"One or more approved metrics are unavailable on {dashboard}: " +
+                                   ", ".join(wid for wid, data in datasets.items() if data["source"] not in {"oracle-thin", "partial"}))
+            placement_total += len(datasets)
+            placements_with_rows += sum(bool(data["rows"]) for data in datasets.values())
+            print(f"{dashboard}: {len(datasets)} live reports, {sum(bool(data['rows']) for data in datasets.values())} with rows", flush=True)
+        agency = client.post("/api/assistant/query", json={**common, "dashboard_id": "agency-banking",
+                             "prompt": "Show top 10 deposit inflows"})
+        agency.raise_for_status()
+        rows = agency.json()["datasets"]["agb-top-inflow"]["rows"]
+        assert len(rows) == 10
+        branch_name = next(str(row["branch_name"]) for row in rows if row.get("branch_name") and '"' not in str(row["branch_name"]))
+        currency = "MWK"
+        if args.custom_only or args.stage == 12:
+            currency_view = client.post("/api/assistant/query", json={
+                **common, "dashboard_id": "agency-banking", "prompt": "Show deposit inflows by account currency",
+            })
+            currency_view.raise_for_status()
+            currency_rows = currency_view.json()["datasets"]["agb-inflow-by-account-currency"]["rows"]
+            sample = next(row for row in currency_rows if row.get("branch_name") and '"' not in row["branch_name"]
+                          and row.get("currency") and row.get("credit_inflow_lcy", 0) > 100)
+            branch_name, currency = sample["branch_name"], sample["currency"]
+    report = {"oracle_placements": placement_total, "placements_with_rows": placements_with_rows, "stages": {}}
+
+    def run(case):
+        stage, i = case
+        if not hasattr(workers, "client"):
+            workers.client = httpx.Client(base_url=args.base, timeout=45, trust_env=False)
+        payload, wid = request_case(stage, i, branch_name, currency)
+        try:
+            response = workers.client.post("/api/assistant/query", json={**common, **payload},
+                                           headers={"Cookie": f"session={session_cookie}"})
+        except httpx.HTTPError as error:
+            return type(error).__name__
+        return verdict(stage, response, wid)
+
+    with ThreadPoolExecutor(max_workers=args.workers) as executor:
+        indices = [args.stage - 1] if args.stage else range(10, len(STAGES)) if args.custom_only else range(10)
+        for stage in indices:
+            name = STAGES[stage]
+            outcome = {"passed": 0, "failed": 0, "failures": {}}
+            report["stages"][name] = outcome
+            for start in range(0, args.per_stage, 100):
+                if monotonic() - refreshed > 150:
+                    session_cookie = sign_in(args.base, args.keycloak)
+                    refreshed = monotonic()
+                cases = [(stage, i) for i in range(start, min(start + 100, args.per_stage))]
+                for reason in executor.map(run, cases):
+                    if reason:
+                        outcome["failed"] += 1
+                        outcome["failures"][reason] = outcome["failures"].get(reason, 0) + 1
+                    else:
+                        outcome["passed"] += 1
+                completed = outcome["passed"] + outcome["failed"]
+                if completed % 500 == 0 or completed == args.per_stage:
+                    print(f"{stage + 1:02} {name}: {outcome['passed']:,}/{completed:,} passed", flush=True)
+                    args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
+                if outcome["failures"].get("HTTP 401", 0) > 8:
+                    raise RuntimeError("The HTTP session expired during the live check.")
+    return int(any(stage["failed"] for stage in report["stages"].values()))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

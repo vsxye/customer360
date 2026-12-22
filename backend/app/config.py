@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     llm_api_key: str = "ollama"
     llm_model: str = "qwen2.5:7b"
     llm_answer_model: str = "qwen2.5:3b"
+    llm_narrate_enabled: bool = False
+    llm_timeout_seconds: float = 8.0
+    llm_circuit_cooldown_seconds: float = 45.0
     embedding_model: str = "bge-m3:latest"
     embedding_dim: int = 1024
     embedding_base_url: str = "http://localhost:11434/api/embed"

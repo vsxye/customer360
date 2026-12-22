@@ -50,7 +50,8 @@ def _cached_oracle_fetch(
             "row_count": len(rows),
             "cached": False,
         }
-        cache_set_json(cache_key, payload)
+        ttl = 900 if as_of_date < date.today().isoformat() else None
+        cache_set_json(cache_key, payload, ttl=ttl)
         return payload
     except Exception as exc:
         return {

@@ -81,20 +81,36 @@ function initialsOf(name: string): string {
 }
 
 function CreditGauge({ score, riskRating }: { score: number | null; riskRating?: string | null }) {
+  if (score === null) {
+    const tier = (riskRating || '').trim().toLowerCase();
+    const level = tier.startsWith('high') ? 3 : tier.startsWith('med') ? 2 : tier.startsWith('low') ? 1 : 0;
+    const tone = level === 3 ? 'risk-high' : level === 2 ? 'risk-medium' : level === 1 ? 'risk-low' : 'risk-unknown';
+    return (
+      <div className={`risk-box ${tone}`} role="status" aria-label={riskRating ? `Risk rating ${riskRating}, no bureau score` : 'No bureau score available'}>
+        <div className="risk-meter" aria-hidden="true">
+          <span className={level >= 1 ? 'active' : ''} />
+          <span className={level >= 2 ? 'active' : ''} />
+          <span className={level >= 3 ? 'active' : ''} />
+        </div>
+        <div>
+          <strong>{riskRating || '—'}</strong>
+          <span>No bureau score</span>
+        </div>
+      </div>
+    );
+  }
   const radius = 19;
   const circ = 2 * Math.PI * radius;
-  const pct = score !== null ? Math.max(0, Math.min(1, score / 850)) : 0;
+  const pct = Math.max(0, Math.min(1, score / 850));
   return (
     <div className="gauge-box">
       <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true" className="gauge-svg">
         <circle cx="24" cy="24" r={radius} className="gauge-track" />
-        {score !== null && (
-          <circle cx="24" cy="24" r={radius} className="gauge-arc" strokeDasharray={`${circ * pct} ${circ}`} />
-        )}
+        <circle cx="24" cy="24" r={radius} className="gauge-arc" strokeDasharray={`${circ * pct} ${circ}`} />
       </svg>
       <div>
-        <strong className="mono">{score !== null ? Math.round(score) : riskRating ? `${riskRating}` : '—'}</strong>
-        <span>{score !== null ? 'of 850' : riskRating ? 'Risk · no bureau score' : 'No bureau score'}</span>
+        <strong className="mono">{Math.round(score)}</strong>
+        <span>of 850</span>
       </div>
     </div>
   );
@@ -245,7 +261,7 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
 
         <div className="profile-summary-tiles">
           <div className="summary-tile">
-            <span className="tile-label">Credit score</span>
+            <span className="tile-label">{rawCredit !== null ? 'Credit score' : 'Risk rating'}</span>
             <CreditGauge score={rawCredit} riskRating={riskRating} />
           </div>
           <div className="summary-tile">

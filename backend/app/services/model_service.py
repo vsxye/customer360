@@ -1,10 +1,28 @@
 from __future__ import annotations
 
 from math import isfinite
+from threading import Lock
+from time import monotonic
 
 import httpx
 
 from app.config import settings
+
+_http_client: httpx.Client | None = None
+_client_lock = Lock()
+_llm_cooldown_until = 0.0
+_embed_cooldown_until = 0.0
+
+
+def _get_client() -> httpx.Client:
+    global _http_client
+    if _http_client is None:
+        with _client_lock:
+            if _http_client is None:
+                _http_client = httpx.Client(
+                    limits=httpx.Limits(max_keepalive_connections=8, max_connections=16),
+                )
+    return _http_client
 
 
 def generate_with_qwen(
@@ -13,11 +31,14 @@ def generate_with_qwen(
     *,
     model: str | None = None,
     max_tokens: int = 96,
-    timeout: float = 25.0,
+    timeout: float | None = None,
     json_mode: bool = True,
     temperature: float = 0.0,
     history: list[dict[str, str]] | None = None,
 ) -> str | None:
+    global _llm_cooldown_until
+    if monotonic() < _llm_cooldown_until:
+        return None
     messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
     if history:
         for turn in history[-10:]:
@@ -31,42 +52,47 @@ def generate_with_qwen(
         "model": model or settings.llm_model,
         "temperature": temperature,
         "max_tokens": max_tokens,
+        "keep_alive": "2m",
         "messages": messages,
     }
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
 
     try:
-        with httpx.Client(timeout=timeout) as client:
-            result = client.post(
-                f"{settings.llm_base_url.rstrip('/')}/chat/completions",
-                headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                json=payload,
-            )
-            result.raise_for_status()
-            return result.json()["choices"][0]["message"]["content"]
+        result = _get_client().post(
+            f"{settings.llm_base_url.rstrip('/')}/chat/completions",
+            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+            json=payload,
+            timeout=timeout if timeout is not None else settings.llm_timeout_seconds,
+        )
+        result.raise_for_status()
+        _llm_cooldown_until = 0.0
+        return result.json()["choices"][0]["message"]["content"]
+    except (httpx.TimeoutException, httpx.ConnectError):
+        _llm_cooldown_until = monotonic() + settings.llm_circuit_cooldown_seconds
+        return None
     except (httpx.HTTPError, ValueError, KeyError, IndexError):
         return None
 
 
-def embed_batch_with_bge(texts: list[str]) -> list[list[float]]:
+def embed_batch_with_bge(texts: list[str], *, timeout: float = 60.0) -> list[list[float]]:
     url = settings.embedding_base_url
     legacy = url.rstrip("/").endswith("/embeddings")
-    with httpx.Client(timeout=60.0) as client:
-        if legacy:
-            vectors = []
-            for text in texts:
-                result = client.post(
-                    url, json={"model": settings.embedding_model, "prompt": text, "keep_alive": 0}
-                )
-                result.raise_for_status()
-                vectors.append(result.json()["embedding"])
-        else:
+    client = _get_client()
+    if legacy:
+        vectors = []
+        for text in texts:
             result = client.post(
-                url, json={"model": settings.embedding_model, "input": texts, "keep_alive": "2m"}
+                url, json={"model": settings.embedding_model, "prompt": text, "keep_alive": 0}, timeout=timeout
             )
             result.raise_for_status()
-            vectors = result.json()["embeddings"]
+            vectors.append(result.json()["embedding"])
+    else:
+        result = client.post(
+            url, json={"model": settings.embedding_model, "input": texts, "keep_alive": "2m"}, timeout=timeout
+        )
+        result.raise_for_status()
+        vectors = result.json()["embeddings"]
     if len(vectors) != len(texts) or any(
         len(vec) != settings.embedding_dim or not all(isfinite(v) for v in vec)
         for vec in vectors
@@ -75,9 +101,17 @@ def embed_batch_with_bge(texts: list[str]) -> list[list[float]]:
     return vectors
 
 
-def embed_with_bge(text: str) -> list[float] | None:
+def embed_with_bge(text: str, *, timeout: float = 4.0) -> list[float] | None:
+    global _embed_cooldown_until
+    if monotonic() < _embed_cooldown_until:
+        return None
     try:
-        return embed_batch_with_bge([text])[0]
+        vec = embed_batch_with_bge([text], timeout=timeout)[0]
+        _embed_cooldown_until = 0.0
+        return vec
+    except (httpx.TimeoutException, httpx.ConnectError):
+        _embed_cooldown_until = monotonic() + settings.llm_circuit_cooldown_seconds
+        return None
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         return None
 

@@ -192,6 +192,16 @@ label { font-weight: 600; font-size: 0.8rem; }
 .brand-mark { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-sm); background: var(--solid); color: var(--solid-ink); }
 
 .rail nav { display: grid; gap: 0.16rem; padding: 0.6rem; flex: 1; overflow-y: auto; align-content: start; }
+.nav-group { display: grid; gap: 0.14rem; margin-bottom: 0.45rem; }
+.nav-group-label {
+  font-size: 0.66rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--soft); padding: 0.25rem 0.65rem 0.15rem;
+}
+.scope-badge {
+  display: inline-flex; align-items: center; padding: 0.14rem 0.45rem;
+  border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+  font-size: 0.68rem; font-weight: 600; color: var(--muted); white-space: nowrap;
+}
 .rail nav button {
   min-width: 0;
   min-height: 2.3rem;
@@ -331,6 +341,7 @@ label { font-weight: 600; font-size: 0.8rem; }
   border-radius: var(--radius);
   background: var(--surface);
   overflow: hidden;
+  container-type: inline-size;
 }
 .board-profile-card .profile-shell {
   border: 0;
@@ -546,6 +557,24 @@ label { font-weight: 600; font-size: 0.8rem; }
 .gauge-track { fill: none; stroke: rgba(255, 255, 255, 0.2); stroke-width: 4; }
 .gauge-arc { fill: none; stroke: currentColor; stroke-width: 4; stroke-linecap: round; transition: stroke-dasharray 700ms var(--ease-out); }
 
+.risk-box { display: flex; align-items: center; gap: 0.5rem; }
+.risk-box strong { display: block; font-size: 1rem; line-height: 1.1; }
+.risk-box span { display: block; font-size: 0.68rem; opacity: 0.75; }
+.risk-meter { display: flex; align-items: flex-end; gap: 3px; height: 26px; flex: 0 0 auto; }
+.risk-meter span {
+  width: 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.18);
+  transition: background-color 200ms ease;
+}
+.risk-meter span:nth-child(1) { height: 10px; }
+.risk-meter span:nth-child(2) { height: 17px; }
+.risk-meter span:nth-child(3) { height: 24px; }
+.risk-low .risk-meter span.active { background: #22c55e; }
+.risk-medium .risk-meter span.active { background: #f59e0b; }
+.risk-high .risk-meter span.active { background: #ef4444; }
+.risk-low strong { color: #86efac; }
+.risk-medium strong { color: #fcd34d; }
+.risk-high strong { color: #fca5a5; }
+
 .profile-kpi-strip {
   display: grid;
   grid-template-columns: minmax(12rem, 1.5fr) repeat(4, minmax(8rem, 1fr));
@@ -568,6 +597,20 @@ label { font-weight: 600; font-size: 0.8rem; }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   border-bottom: 1px solid var(--line);
+}
+
+@container (max-width: 850px) {
+  .profile-kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container (max-width: 650px) {
+  .profile-detail-grid { grid-template-columns: 1fr; }
+  .profile-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-summary-tiles, .profile-identity { max-width: 100%; }
+}
+
+@container (max-width: 310px) {
+  .profile-kpi-strip { grid-template-columns: 1fr; }
 }
 .detail-col { padding: 0.85rem 1.1rem; border-right: 1px solid var(--line); display: grid; gap: 0.45rem; align-content: start; }
 .detail-col:last-child { border-right: 0; }

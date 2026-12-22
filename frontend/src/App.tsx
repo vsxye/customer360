@@ -45,10 +45,17 @@ type Entry = Dataset & {
   tile: string;
   dashboardId: DashboardId;
   colorOverride?: string;
+  gradient?: string[];
+  gradientDirection?: 'horizontal' | 'vertical' | 'diagonal';
   seriesColors?: Record<number, string>;
   chartTypeOverride?: ChartType;
   displayOptions?: ChartDisplayOptions;
   forceFull?: boolean;
+};
+const SCOPE_LABELS: Record<string, string> = {
+  customer: 'Customer',
+  'relationship-manager': 'RM Portfolio',
+  bank: 'Bank-wide',
 };
 
 const QUICK_COLORS = [
@@ -65,14 +72,14 @@ type HealthState = { oracle: boolean | null; postgres: boolean; redis: boolean; 
 
 const compactViewport = '(max-width: 959px)';
 const DASHBOARD_ICONS = [
-  UsersRound,
-  ChartNoAxesCombined,
-  Landmark,
-  BriefcaseBusiness,
-  Layers3,
-  Megaphone,
-  ShieldCheck,
-  Network,
+  UsersRound,          // Customer 360
+  BriefcaseBusiness,   // RM
+  ChartNoAxesCombined, // CEO
+  Landmark,            // CFO
+  Layers3,             // Head Of Business
+  Megaphone,           // Marketing
+  ShieldCheck,         // Credit Dashboard
+  Network,             // Branches & Inflows
 ];
 
 function tileDimensions(entry: Entry) {
@@ -118,6 +125,8 @@ function Result({
       makeChart(entry.id, entry, columns, {
         dark,
         colorOverride: entry.colorOverride,
+        gradient: entry.gradient,
+        gradientDirection: entry.gradientDirection,
         seriesColors: entry.seriesColors,
         chartTypeOverride: entry.chartTypeOverride,
         displayOptions: entry.displayOptions,
@@ -147,18 +156,19 @@ function Result({
           <strong>{entry.title}</strong>
           <small className="mono">
             {entry.as_of_date}
-            {entry.tool ? ` · ${entry.tool === 'DYNAMIC_READONLY_SQL' ? 'Custom SQL' : entry.tool}` : ''}
+            {entry.tool ? ` · ${entry.is_custom ? 'Custom view' : entry.tool}` : ''}
           </small>
         </span>
         <span className="entry-end">
-          {entry.colorOverride && (
+          {(entry.colorOverride || entry.gradient?.length) && (
             <span
               className="custom-color-swatch"
-              style={{ backgroundColor: entry.colorOverride }}
-              title={`Custom color ${entry.colorOverride}`}
-              aria-label={`Custom color ${entry.colorOverride}`}
+              style={{ background: entry.gradient?.length ? `linear-gradient(90deg, ${entry.gradient.join(', ')})` : entry.colorOverride }}
+              title={entry.gradient?.length ? `${entry.gradient.length}-color gradient` : `Custom color ${entry.colorOverride}`}
+              aria-label={entry.gradient?.length ? `${entry.gradient.length}-color gradient` : `Custom color ${entry.colorOverride}`}
             />
           )}
+          {entry.scope && <span className="scope-badge">{SCOPE_LABELS[entry.scope] ?? humanize(entry.scope)}</span>}
           {entry.is_custom && <span className="source">Custom</span>}
           <span className={'source ' + (entry.source === 'oracle-thin' ? 'live' : '')}>
             {LABELS[entry.source]}
@@ -291,12 +301,6 @@ function Result({
           )}
 
           {entry.description && <p className="definition">{entry.description}</p>}
-          {entry.sql_summary && (
-            <details className="sql-disclosure">
-              <summary>Verified SQL</summary>
-              <code className="mono">{entry.sql_summary}</code>
-            </details>
-          )}
           {entry.message && <p className="empty">{entry.message}</p>}
 
           {view === 'chart' && chart ? (
@@ -360,6 +364,7 @@ export default function App() {
   const [positions, setPositions] = useState<Record<string, Pos>>({});
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
   const [metrics, setMetrics] = useState<Metric[]>([]);
+  const [activeScopeLabel, setActiveScopeLabel] = useState('');
   const [chosenMetric, setChosenMetric] = useState('');
   const [filter, setFilter] = useState('');
   const [activity, setActivity] = useState<QueryResult['trace']>([]);
@@ -385,7 +390,7 @@ export default function App() {
     item.dashboardId === dashboardId &&
     (item.title + ' ' + (item.tool ?? '')).toLowerCase().includes(filter.trim().toLowerCase()),
   );
-  const hasCustomColors = entries.some(item => Boolean(item.colorOverride || (item.seriesColors && Object.keys(item.seriesColors).length)));
+  const hasCustomColors = entries.some(item => Boolean(item.gradient?.length || item.colorOverride || (item.seriesColors && Object.keys(item.seriesColors).length)));
   const lastReply = turns.at(-1);
   const drawer = compact && customer ? (chatOpen ? 'assistant' : navOpen ? 'navigation' : null) : null;
 
@@ -409,8 +414,12 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     setMetrics([]);
-    void fetchJson<{ metrics: Metric[] }>('/dashboards/' + dashboardId + '/metrics', { signal: controller.signal })
-      .then(data => setMetrics(data.metrics))
+    setActiveScopeLabel('');
+    void fetchJson<{ metrics: Metric[]; scope_label?: string }>('/dashboards/' + dashboardId + '/metrics', { signal: controller.signal })
+      .then(data => {
+        setMetrics(data.metrics);
+        if (data.scope_label) setActiveScopeLabel(data.scope_label);
+      })
       .catch(() => {});
     return () => controller.abort();
   }, [dashboardId]);
@@ -466,7 +475,7 @@ export default function App() {
 
   function resetAllColors() {
     setEntries(current =>
-      current.map(item => ({ ...item, colorOverride: undefined, seriesColors: undefined })),
+      current.map(item => ({ ...item, colorOverride: undefined, gradient: undefined, gradientDirection: undefined, seriesColors: undefined })),
     );
   }
 
@@ -519,7 +528,7 @@ export default function App() {
 
   function openDemo() {
     setDate(DEMO_DATE);
-    openCustomer({ cif: '1169518', name: 'Mr Clement Thunyani', date: DEMO_DATE, segment: 'Retail', demo: true });
+    openCustomer({ cif: DEMO.cif, name: DEMO.customerName, date: DEMO_DATE, segment: DEMO.segment, demo: true });
   }
 
   function minimize() {
@@ -551,11 +560,13 @@ export default function App() {
 
   function applyUiActions(actions: UiAction[], newestTiles: string[]) {
     if (!actions.length) return;
+    const latestTile = entries.filter(entry => entry.dashboardId === dashboardId).at(-1)?.tile;
 
     const matchTargets = (entry: Entry, action: UiAction): boolean => {
+      if (entry.dashboardId !== dashboardId) return false;
       if (action.scope === 'all') return true;
       if (action.scope === 'widgets' && action.target_ids?.length) {
-        return action.target_ids.some(tid => entry.id === tid || entry.id.startsWith(tid) || entry.tile.includes(tid));
+        return action.target_ids.some(tid => entry.id === tid || entry.metric_id === tid);
       }
       if (action.target_hint && action.target_hint.length >= 3) {
         const words = action.target_hint.toLowerCase().split(/\s+/).filter(w => w.length >= 3);
@@ -564,7 +575,7 @@ export default function App() {
       }
       if (action.scope === 'latest') {
         if (newestTiles.length) return newestTiles.includes(entry.tile);
-        return entry.dashboardId === dashboardId;
+        return entry.tile === latestTile;
       }
       return false;
     };
@@ -584,12 +595,19 @@ export default function App() {
       } else if (action.type === 'switch_dashboard' && action.dashboard_id) {
         const target = action.dashboard_id as DashboardId;
         if (DASHBOARD_LIST.some(d => d.id === target)) setDashboardId(target);
+      } else if (action.type === 'set_gradient' && action.palette) {
+        const stops = action.palette.filter(value => /^#[0-9a-f]{6}$/i.test(value)).slice(0, 16);
+        if (stops.length < 2) continue;
+        setEntries(current => current.map(e => matchTargets(e, action)
+          ? { ...e, gradient: stops, gradientDirection: action.direction, colorOverride: undefined, seriesColors: undefined, chartTypeOverride: e.chartTypeOverride === 'table' ? undefined : e.chartTypeOverride, view: e.view === 'table' ? 'bar' : e.view }
+          : e));
       } else if (action.type === 'set_palette' && action.palette?.length) {
         const pal = action.palette;
         setEntries(current =>
           current.map((e, idx) => ({
             ...e,
             colorOverride: pal[idx % pal.length],
+            gradient: undefined,
             seriesColors: undefined,
             chartTypeOverride: e.chartTypeOverride === 'table' ? undefined : e.chartTypeOverride,
           })),
@@ -604,8 +622,8 @@ export default function App() {
               ? true
               : hit
                 ? matchTargets(e, action)
-                : idx === current.length - 1;
-            return shouldApply ? { ...e, colorOverride: hex, seriesColors: undefined } : e;
+                : action.scope !== 'widgets' && idx === current.length - 1 && e.dashboardId === dashboardId;
+            return shouldApply ? { ...e, colorOverride: hex, gradient: undefined, seriesColors: undefined } : e;
           });
         });
       } else if (action.type === 'set_series_color' && action.color) {
@@ -623,7 +641,7 @@ export default function App() {
         setEntries(current => {
           const hit = current.some(e => matchTargets(e, action));
           return current.map((e, idx) => {
-            const apply = hit ? matchTargets(e, action) : idx === current.length - 1;
+            const apply = hit ? matchTargets(e, action) : action.scope !== 'widgets' && idx === current.length - 1 && e.dashboardId === dashboardId;
             return apply ? { ...e, chartTypeOverride: nextType } : e;
           });
         });
@@ -633,7 +651,7 @@ export default function App() {
         setEntries(current => {
           const hit = current.some(e => matchTargets(e, action));
           return current.map((e, idx) => {
-            const apply = action.scope === 'all' ? true : hit ? matchTargets(e, action) : idx === current.length - 1;
+            const apply = hit ? matchTargets(e, action) : action.scope !== 'widgets' && idx === current.length - 1 && e.dashboardId === dashboardId;
             if (!apply) return e;
             if (opt === 'reset') return { ...e, displayOptions: undefined };
             const prev = e.displayOptions ?? {};
@@ -653,7 +671,7 @@ export default function App() {
         setEntries(current => {
           const hit = current.some(e => matchTargets(e, action));
           return current.map((e, idx) =>
-            (hit ? matchTargets(e, action) : idx === current.length - 1)
+            (hit ? matchTargets(e, action) : action.scope !== 'widgets' && idx === current.length - 1 && e.dashboardId === dashboardId)
               ? { ...e, title: nextTitle }
               : e,
           );
@@ -760,7 +778,7 @@ export default function App() {
     const activeWidgetsPayload = entries
       .filter(e => e.dashboardId === dashboardId)
       .slice(0, 40)
-      .map(e => ({ id: e.id, title: e.title }));
+      .map(e => ({ id: e.id, title: e.title, metric_id: e.metric_id ?? e.id }));
 
     try {
       const result = await fetchJson<QueryResult>(customer.demo ? '/assistant/demo' : '/assistant/query', {
@@ -792,7 +810,7 @@ export default function App() {
           built.forEach(entry => {
             const prev = merged.get(entry.tile);
             merged.set(entry.tile, prev
-              ? { ...entry, colorOverride: prev.colorOverride, seriesColors: prev.seriesColors, chartTypeOverride: prev.chartTypeOverride }
+              ? { ...entry, colorOverride: prev.colorOverride, gradient: prev.gradient, seriesColors: prev.seriesColors, chartTypeOverride: entry.view ? undefined : prev.chartTypeOverride, displayOptions: prev.displayOptions }
               : entry);
           });
           return [...merged.values()];
@@ -905,7 +923,7 @@ export default function App() {
                 <input
                   id="identifier"
                   className="mono"
-                  placeholder={identifierType === 'cif' ? '1169518' : 'Enter account number'}
+                  placeholder={identifierType === 'cif' ? 'Enter customer number' : 'Enter account number'}
                   value={identifier}
                   maxLength={64}
                   autoComplete="off"
@@ -970,6 +988,7 @@ export default function App() {
               return {
                 ...e,
                 colorOverride: patch.colorOverride === undefined ? e.colorOverride : (patch.colorOverride ?? undefined),
+                gradient: patch.colorOverride === undefined ? e.gradient : undefined,
                 seriesColors: patch.colorOverride === null ? undefined : e.seriesColors,
                 chartTypeOverride: patch.chartTypeOverride === undefined ? e.chartTypeOverride : (patch.chartTypeOverride ?? undefined),
                 displayOptions: patch.displayOptions === undefined ? e.displayOptions : (patch.displayOptions ?? undefined),
@@ -1038,20 +1057,30 @@ export default function App() {
           </div>
 
           <nav aria-label="Dashboards">
-            {DASHBOARD_LIST.map((item, index) => {
-              const Icon = DASHBOARD_ICONS[index] ?? LayoutGrid;
-              return (
-                <button
-                  type="button"
-                  key={item.id}
-                  aria-current={item.id === dashboardId ? 'page' : undefined}
-                  onClick={() => selectDashboard(item.id)}
-                >
-                  <Icon size={15} aria-hidden="true" />
-                  <span>{item.tabLabel}</span>
-                </button>
-              );
-            })}
+            {([
+              ['customer', 'Customer'],
+              ['relationship-manager', 'RM Portfolio'],
+              ['bank', 'Bank-wide'],
+            ] as const).map(([scopeKey, heading]) => (
+              <div className="nav-group" key={scopeKey}>
+                <span className="nav-group-label">{heading}</span>
+                {DASHBOARD_LIST.filter(item => item.scope === scopeKey).map(item => {
+                  const index = DASHBOARD_LIST.indexOf(item);
+                  const Icon = DASHBOARD_ICONS[index] ?? LayoutGrid;
+                  return (
+                    <button
+                      type="button"
+                      key={item.id}
+                      aria-current={item.id === dashboardId ? 'page' : undefined}
+                      onClick={() => selectDashboard(item.id)}
+                    >
+                      <Icon size={15} aria-hidden="true" />
+                      <span>{item.tabLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
           <div className="rail-footer">
@@ -1147,10 +1176,11 @@ export default function App() {
               </button>
             )}
             <h1>{dashboard.tabLabel}</h1>
+            <span className="scope-badge">{activeScopeLabel || dashboard.scopeLabel}</span>
           </div>
 
           <div className="workspace-bar-right">
-            {!!displayed.length && (
+            {entries.some(entry => entry.dashboardId === dashboardId) && (
               <>
                 <label className="visually-hidden" htmlFor="ledger-filter">Filter widgets</label>
                 <input
@@ -1198,7 +1228,7 @@ export default function App() {
           </div>
         )}
 
-        {!!entries.length && !displayed.length && dashboardId !== 'customer-360' && (
+        {filter.trim() && !displayed.length && entries.some(entry => entry.dashboardId === dashboardId) && (
           <p className="filter-empty" role="status">No widgets match this filter.</p>
         )}
 
@@ -1219,11 +1249,13 @@ export default function App() {
             />
           }
           profileCard={
-            <CustomerProfilePanel
-              key={'profile-' + customer.cif + customer.date}
-              customer={customer}
-              masked={piiMasked}
-            />
+            dashboardId === 'customer-360' ? (
+              <CustomerProfilePanel
+                key={'profile-' + customer.cif + customer.date}
+                customer={customer}
+                masked={piiMasked}
+              />
+            ) : undefined
           }
           tiles={tiles}
           reveal={reveal}

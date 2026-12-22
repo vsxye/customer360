@@ -19,6 +19,7 @@ dependencies = [
     "langgraph>=0.2.60",
     "langgraph-checkpoint>=2.0.10",
     "langgraph-checkpoint-postgres>=2.0.10",
+    "waitress>=3.0.2",
 ]
 
 [dependency-groups]

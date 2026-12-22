@@ -6,46 +6,98 @@ import re
 from app.services.dashboard_queries import DASHBOARD_METRICS
 
 KEYWORD_CATALOG: dict[str, list[str]] = {
-    "c360-accounts": ["account", "accounts", "balance", "balances", "savings", "saving", "fixed deposit", "deposit", "deposits", "money", "summary", "overview"],
+    "c360-accounts": [
+        "account", "accounts", "balance", "balances", "savings", "saving", "fixed deposit",
+        "deposit", "deposits", "money", "summary", "overview",
+        "how many accounts", "active accounts", "account count",
+    ],
     "c360-month-end": ["month-end", "month end", "closing balance", "monthly balance"],
-    "c360-loan-position": ["loan", "loans", "new loan", "take a loan", "borrow", "eligible", "eligibility", "credit", "credit score", "score", "credit rating", "loan position", "personal loan", "overdue", "outstanding", "debt"],
-    "c360-loan-repayment": ["repayment", "instalment", "installment", "repay", "pay back", "emi", "monthly payment", "loan"],
-    "c360-revenue": ["revenue contribution", "revenue", "interest earned", "interest paid", "fees"],
-    "c360-products": ["product", "products", "cross-sell", "gap", "gaps", "insurance", "credit card", "recommend", "offer"],
+    "c360-loan-position": [
+        "loan", "loans", "new loan", "take a loan", "borrow", "eligible", "eligibility", "credit",
+        "score", "loan position", "personal loan", "overdue", "outstanding", "debt",
+        "how many loans", "active loans", "loan count",
+    ],
+    "c360-loan-repayment": ["repayment", "loan repayment", "instalment", "installment", "repay", "pay back", "emi", "monthly payment"],
+    "c360-revenue": [
+        "revenue contribution", "revenue", "interest earned", "interest paid", "fees",
+        "total revenue", "how much revenue", "net interest",
+    ],
+    "c360-products": [
+        "product", "products", "cross-sell", "product gap", "product gaps", "insurance", "credit card",
+        "how many products", "products held", "what products",
+    ],
     "c360-last-30": ["last 30", "30 days", "recent transaction", "transactions", "transaction", "spend", "spending"],
-    "c360-txn-volume": ["transaction volume", "inflow", "outflow", "net flow", "cash flow", "cash"],
-    "c360-digital-channels": ["digital", "channel", "ussd", "mobile app", "internet", "online"],
-    "c360-profile": ["customer profile", "customer details", "customer identity", "kyc status", "risk profile"],
-    "c360-net-position": ["net position", "total assets", "total deposits", "total liabilities", "deposit liabilities"],
-    "c360-delinquency": ["delinquency", "days past due", "delinquent loans", "days overdue", "loan arrears"],
+    "c360-txn-volume": ["transaction volume", "txn volume", "inflow", "outflow", "net flow", "cash flow", "cash"],
+    "c360-digital-channels": ["digital", "channel", "ussd", "mobile app", "internet", "online", "digital transactions", "digital spend", "mobile banking"],
+    "c360-profile": [
+        "profile", "customer profile", "customer details", "customer identity", "kyc", "kyc status", "kyc verified",
+        "kyc details", "risk profile", "risk rating", "risk tier", "risk level", "credit score", "credit rating",
+        "bureau score", "fico", "his score", "her score", "tenure", "his tenure", "her tenure", "their tenure",
+        "customer tenure", "account tenure", "relationship tenure", "how long", "been with the bank",
+        "years with the bank", "customer since", "joined", "join date", "onboarding date", "creation date",
+        "cif created", "home branch", "cif branch", "customer branch", "his branch", "her branch",
+        "business segment", "customer segment", "customer type", "his segment", "her segment",
+        "relationship manager", "his rm", "her rm", "their rm", "rm name", "rm id",
+        "dob", "date of birth", "birthday", "how old", "his age", "her age", "gender", "his gender", "her gender",
+        "who is he", "who is she", "who is this customer", "customer name", "his name", "her name",
+        "contact details", "contact info", "email", "mobile", "telephone", "home phone", "phone number",
+        "mobile number", "his email", "her email", "his mobile", "her mobile", "his phone", "her phone",
+        "national id", "passport", "passport expiry", "passport number", "citizenship",
+    ],
+    "c360-net-position": [
+        "net position", "total assets", "total deposits", "total liabilities", "deposit liabilities",
+        "net worth", "his worth", "her worth", "how much does he have", "how much does she have",
+    ],
+    "c360-delinquency": [
+        "delinquency", "days past due", "delinquent loans", "days overdue", "loan arrears",
+        "is he delinquent", "is she delinquent", "any overdue", "any arrears", "missed payment", "missed payments",
+    ],
     "c360-cross-border": ["cross border", "cross-border", "international transfers", "overseas transfers", "foreign remittances"],
     "c360-credit-utilisation": ["credit utilisation", "credit utilization", "facility limits", "utilised limit", "used limit", "credit facility"],
     "ceo-yoy-pnl": ["yoy", "profit", "loss", "p&l", "pnl"],
-    "ceo-cost-income": ["cost to income", "cost-to-income", "cir", "efficiency"],
-    "ceo-top-branches": ["top 5", "top-5", "top branch", "performing branch", "best branch", "performance"],
-    "ceo-bottom-branches": ["bottom 5", "bottom-5", "worst branch", "watchlist"],
-    "ceo-npl-segment": ["npl ratio", "npl by segment", "segment npl", "risk"],
+    "ceo-cost-income": ["cost to income", "cost income", "cost-to-income", "cir", "efficiency"],
+    "ceo-top-branches": ["top 5", "top-5", "top branch", "top branches", "performing branch", "best branch", "performance"],
+    "ceo-bottom-branches": ["bottom 5", "bottom-5", "bottom branch", "bottom branches", "worst branch", "watchlist"],
+    "ceo-npl-segment": ["npl ratio", "npl by segment", "segment npl", "npl segment", "risk"],
     "ceo-large-exposure": ["large exposure", "exposure", "borrower"],
     "cfo-mtd-pnl": ["mtd", "daily movement", "cfo", "finance"],
     "cfo-income-mix": ["fee mix", "fee composition", "income mix"],
     "cfo-branch-profit": ["branch profit", "branch profitability"],
     "cfo-gl-summary": ["gl", "nim", "roe", "kpi summary", "figures", "kpi", "metrics", "ratios"],
-    "rm-account-stats": ["account stat", "dormant", "frozen", "attrition", "inactive", "rm", "relation manager", "relationship manager", "manager", "managers", "portfolio"],
-    "rm-deposit-trend": ["deposit historical", "rm deposit", "hanifa", "rm", "relation manager", "relationship manager", "manager", "managers", "performance"],
+    "rm-account-stats": ["account stat", "account stats", "account statistics", "dormant", "frozen", "attrition", "inactive", "rm", "relation manager", "relationship manager", "manager", "managers", "portfolio"],
+    "rm-deposit-trend": ["deposit historical", "deposit trend", "rm deposit", "hanifa", "rm", "relation manager", "relationship manager", "manager", "managers", "performance"],
     "rm-loan-trend": ["loan trend", "hni loan", "rm", "relation manager", "relationship manager"],
-    "rm-loan-repayment": ["rm repayment", "cl module", "relation manager", "relationship manager"],
-    "hob-revenue-kpis": ["total revenue", "net interest", "hob"],
+    "rm-loan-repayment": ["rm repayment", "loan repayment", "cl module", "relation manager", "relationship manager"],
+    "rm-all-performance": [
+        "all performance", "all relation managers", "all relationship managers", "all rms",
+        "relation manager performance", "relationship manager performance",
+        "performance of all relation managers", "performance of all relationship managers",
+        "performance figures of all relation managers", "performance figures of all relationship managers",
+        "performance figures of all the relation managers", "performance figures of all the relationship managers",
+        "rm performance", "rm leaderboard", "rm ranking", "rm comparison",
+        "compare rms", "compare relationship managers", "compare relation managers",
+        "top rms", "top relationship managers", "top relation managers",
+        "bottom rms", "bottom relationship managers", "bottom relation managers",
+        "every rm", "every relationship manager", "every relation manager",
+        "relation managers", "relationship managers",
+    ],
+    "hob-revenue-kpis": ["total revenue", "revenue kpis", "net interest", "hob"],
     "hob-deposit-trend": ["deposit trend", "hni deposit"],
-    "hob-active-loans": ["active loan", "loan payment"],
+    "hob-active-loans": ["active loan", "active loans", "loan payment"],
     "mkt-customer-growth": ["customer growth", "new customer", "onboarding"],
     "mkt-deposit-mix": ["deposit mix", "term deposit"],
     "mkt-retail-status": ["retail status", "active vs dormant"],
     "mkt-deposit-growth": ["deposit growth"],
+    "mkt-dormant-by-branch": ["dormant accounts by branch", "dormant by branch", "dormant account counts by branch",
+                               "branches by dormant accounts", "dormancy by branch"],
     "crd-npl-branch": ["npl branch", "npl ratio by branch", "npl"],
     "crd-arrears-branch": ["arrear", "arrears", "penalty"],
-    "crd-loans-branch": ["loans financed", "loans by branch", "financed"],
-    "agb-top-inflow": ["top 10", "inflow hub", "deposit inflow branches", "largest deposit inflows"],
-    "agb-branch-deposits": ["branch deposit", "deposit ranking"],
+    "crd-loans-branch": ["loans financed", "loans by branch", "loans branch", "financed"],
+    "agb-top-inflow": ["inflow hub", "top inflow", "deposit inflow", "deposit inflows", "deposit inflow branches",
+                       "largest deposit inflows", "branches by credits", "highest credited branches"],
+    "agb-branch-deposits": ["branch deposit", "branch deposits", "deposit ranking"],
+    "agb-inflow-by-account-currency": ["deposit inflows by account currency", "inflow by account currency", "deposit inflow by account currency",
+                                       "deposit inflows by branch and account currency", "credited account currency"],
 }
 
 for _wid, _phrases in {
@@ -112,11 +164,23 @@ DASHBOARD_ALL_WIDGETS: dict[str, list[str]] = {
         "ceo-large-exposure",
     ],
     "cfo": ["cfo-mtd-pnl", "cfo-income-mix", "cfo-branch-profit", "cfo-gl-summary"],
-    "rm": ["rm-account-stats", "rm-deposit-trend", "rm-loan-trend", "rm-loan-repayment", "c360-products"],
-    "head-of-business": ["hob-revenue-kpis", "hob-deposit-trend", "hob-active-loans", "ceo-top-branches"],
-    "marketing": ["mkt-customer-growth", "mkt-deposit-mix", "mkt-retail-status", "mkt-deposit-growth"],
+    "rm": ["rm-all-performance", "rm-account-stats", "rm-deposit-trend", "rm-loan-trend", "rm-loan-repayment"],
+    "head-of-business": ["hob-revenue-kpis", "hob-deposit-trend", "hob-active-loans"],
+    "marketing": ["mkt-customer-growth", "mkt-deposit-mix", "mkt-retail-status", "mkt-deposit-growth",
+                  "mkt-dormant-by-branch"],
     "credit": ["crd-npl-branch", "crd-arrears-branch", "crd-loans-branch", "ceo-large-exposure"],
-    "agency-banking": ["agb-top-inflow", "c360-digital-channels", "c360-txn-volume", "agb-branch-deposits"],
+    "agency-banking": ["agb-top-inflow", "agb-branch-deposits", "agb-inflow-by-account-currency"],
+}
+
+DASHBOARD_SCOPES: dict[str, tuple[str, str]] = {
+    "customer-360": ("customer", "Customer"),
+    "rm": ("relationship-manager", "RM Portfolio"),
+    "ceo": ("bank", "Bank-wide"),
+    "cfo": ("bank", "Bank-wide"),
+    "head-of-business": ("bank", "Bank-wide"),
+    "marketing": ("bank", "Bank-wide"),
+    "credit": ("bank", "Bank-wide"),
+    "agency-banking": ("bank", "Bank-wide"),
 }
 
 SHOW_ALL_PHRASES = (
@@ -179,6 +243,13 @@ _CONNECTED_NAMES: list[tuple[re.Pattern[str], str]] = [
     )
 ]
 _CLAUSE_SPLIT_RE = re.compile(r"\b(?:and|plus|then|also|along with)\b|[,;?]|\s+&\s+")
+_NON_FEE_BRANCH_RANK_RE = re.compile(
+    r"\b(?:top|bottom)\s+\d+\s+(?!(?:branch|branches|fee|fees|performing|best|worst|for|in|as|on|at|from|of|by|with|to|and|or|the|my|our|please|before|after|until|during|then|also|plus|along|excluding|except|where|without|filter|filtered)\b)[a-z]+"
+    r"|\b(?:top|bottom)\s+\d+\s+branches?\s+by\s+(?!(?:net\s+)?(?:fee|fees|commission|performance|revenue)\b)[a-z]+"
+)
+_CROSS_BRANCH_ACCOUNT_RE = re.compile(
+    r"\b(?:by\s+(?:gender|age|branch|branches)|per\s+branch|across\s+branches|frozen\s+accounts?)\b"
+)
 _PHRASE_WEIGHTS: dict[str, list[tuple[str, int]]] = {
     wid: [(f" {wording} ", len(wording.split()) ** 2) for wording in phrases if wording]
     for wid, phrases in _PHRASES_BY_ID.items()
@@ -193,8 +264,16 @@ def keyword_route(prompt: str, dashboard: str) -> list[str]:
         prompt = pattern.sub(repl, prompt)
     for clause in _CLAUSE_SPLIT_RE.split(prompt):
         normalized = f" {normalize_query(clause)} "
+        blocked: set[str] = set()
+        if _NON_FEE_BRANCH_RANK_RE.search(normalized):
+            blocked.update({"ceo-top-branches", "ceo-bottom-branches"})
+        if _CROSS_BRANCH_ACCOUNT_RE.search(normalized):
+            blocked.update({"c360-accounts", "c360-month-end"})
         scored = [
-            (wid, max((weight for padded, weight in weights if padded in normalized), default=0))
+            (
+                wid,
+                0 if wid in blocked else max((weight for padded, weight in weights if padded in normalized), default=0),
+            )
             for wid, weights in _PHRASE_WEIGHTS.items()
         ]
         local_best = max((score for wid, score in scored if wid in local), default=0)

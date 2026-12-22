@@ -1,13 +1,23 @@
 # Customer 360 — AI Banking Intelligence Suite
 
-A full-stack, pure-monochrome banking intelligence workbench with an **infinite drag-holdable bento canvas**, live **Oracle ADWHS Thin-mode** querying, safe dynamic read-only SQL generation, **LangGraph** multi-turn orchestration, **Qwen 2.5 7B** + **BGE-M3** semantic search (**pgvector**), **Redis** caching, **Keycloak** OIDC SSO, and **Apache ECharts**.
+A full-stack banking workbench with a pannable canvas, free-size widgets, live Oracle reports, LangGraph orchestration, Qwen, BGE-M3 with pgvector, Redis, Keycloak SSO, and Apache ECharts.
+
+Custom views filter and rank approved query results. Try “Show top 3 deposit inflows as a custom horizontal bar chart with a gradient from navy, teal, amber and #ab3798.” To filter, add conditions such as `where branch is "Head Office" and currency = MWK` to a report that includes both fields. The assistant distinguishes an unavailable field from a valid filter with zero matching rows.
+
+Production requires SSO and a deployment-specific Flask session key. Configure a Keycloak `allowed_cifs` list for each restricted identity, or authorize bank-wide customer access with the `customer_360_all` role. Assign `bank_reporting` to identities entitled to bank-wide and relationship-manager reports. The local development profile continues to support authenticated unrestricted lookups when the identity has no customer entitlement claim.
+
+`backend/scripts/verify_banking_curriculum.py` runs the offline 100,000-case application regression suite. `backend/scripts/verify_live_e2e.py` runs against the local HTTP stack with Oracle and Redis connected. Use an approved test identity and fixture through `BANKING_SMOKE_USER`, `BANKING_SMOKE_PASSWORD`, and `BANKING_SMOKE_CIF`. The standard live suite runs 100,000 cases. Add `--custom-only` for 50,000 additional custom-view cases, including alternate measures, three simultaneous filters, unsupported requests, valid empty results, and gradients.
+
+The QLoRA pipeline accepts `--examples-per-stage 10000` for ten synthetic router-training stages. For 150,000 training examples, continue that adapter with `--continuation-corpus --examples-per-stage 5000` for a disjoint custom-view pass across the same ten stages. Both passes checkpoint during training and write held-out routing and refusal reports before any deployment decision. The training data uses approved metric names and synthetic requests.
+
+The updated Compose stack persists Keycloak in the `keycloak_data` volume. When upgrading an existing stack that kept its realm in the container filesystem, stop Keycloak and back up its H2 data before recreating the container. Transfer the backup into the new volume and verify sign-in before removing the backup.
 
 ## Key Features
 
-- **Infinite Bento Canvas & Account Gate**: Safe lookup by CIF or Account Number (customer names alone are rejected). Opens to a clean white infinite canvas with the compact **Account Details** card (top-left: Name, inner bordered CIF / Account dropdown / Date) directly alongside the full monochrome **Customer Profile** panel (Deposits vs Loans bar, KPI strip, Credit Score ring, 3-column Relationship / Contact / Identity grid with Mask/Reveal PII). Generated widgets spread horizontally side-by-side in 4-column bento masonry and can be freely dragged, resized, panned infinitely, and zoomed.
-- **Always-Open Multi-Turn Assistant**: Chat stays open on submit and synthesizes natural paragraph answers grounded strictly in live Oracle rows (never fabricates credit scores, rates, or approvals).
-- **Full-Schema Safe Dynamic SQL**: Covers all 8 dashboards (`Customer 360`, `CEO`, `CFO`, `RM`, `Head Of Business`, `Marketing`, `Credit Dashboard`, `Agency Banking`) and escalates out-of-scope questions to a strict read-only Oracle SQL builder (`SELECT`/`WITH` only, allowlisted tables, no DDL/DML/comments/stacked queries, row caps, timeouts) that renders live custom widgets.
-- **Chat + Inline Graph Customization**: Change colors (`"color loan chart red"`, `"reset colors"`), chart types (`bar`, `horizontal-bar`, `line`, `stacked-bar`, `combo`, `donut`, `table`), labels, legend, gridlines, sorting, top-N limits, series filtering, and smooth/straight lines—either in chat or via the inline `Customize` panel inside every chart widget.
+- **Infinite Bento Canvas & Account Gate**: Safe lookup by CIF or Account Number (customer names alone are rejected). On `Customer 360`, opens to the compact **Account Details** card alongside the monochrome **Customer Profile** panel (Deposits vs Loans bar, KPI strip, color-coded **Risk rating** 3-bar meter with honest `No bureau score` provenance when Oracle has no numeric score — or `0–850` gauge when present — and 3-column Relationship / Contact / Identity grid with Mask/Reveal PII). Bank-wide and RM tabs hide the single-customer profile card. Generated widgets can be dragged, resized continuously, panned infinitely, zoomed, and filtered without losing filter focus on zero matches.
+- **Fast, Grounded Multi-Turn Assistant**: Returns verified live Oracle answers directly in milliseconds (`LLM_NARRATE_ENABLED=false` by default, with Redis caching for snapshots, branch names, and risk ratings, plus `45 s` Ollama circuit breakers and instant banking-concept / AI-decision answers). Natural customer-attribute questions (`whats his tenure`, `whats his credit score`, `whats his risk rating`, `is his KYC verified?`, `who is his RM?`, `how many accounts/products`, `is he delinquent?`, `whats his net worth?`) query live Oracle `CUSTOMER_PROFILE` / `CUSTOMER_PROFILE_FCUBS` and related reports while keeping raw contact/ID fields out of chat and out of the LLM.
+- **43 Approved Read-Only Reports Across 8 Scoped Tabs**: Clean scope separation across `Customer 360`, `RM` (including bank-wide `rm-all-performance` comparing all active Relationship Managers, noting `'Retail'` is the pooled retail bucket), `CEO`, `CFO`, `Head of Business`, `Marketing` (including `mkt-dormant-by-branch`), `Credit`, and `Branches & Inflows` (including `agb-inflow-by-account-currency`). Model-written SQL execution is disabled; custom views safely filter and rank approved Oracle datasets (`between`, `!=`, `excluding`, multi-condition thresholds, and custom ranking measures).
+- **Natural Gradients, Descriptive/Prescriptive Analysis & Human Decision Boundary**: Supports RGB/RGBA/HSL/HSLA/HEX, named colors, 20 presets (`sunset`, `ocean`, `aurora`, `viridis`, etc.), directions (`horizontal`, `vertical`, `diagonal`), and up to 16 ordered gradient stops, alongside chart types (`bar`, `horizontal-bar`, `line`, `stacked-bar`, `combo`, `donut`, `table`), labels, legend, gridlines, sorting, top-N limits, and series filtering. Adds grounded descriptive analysis (range, median, mean, top-1/top-3 share, period delta) and prescriptive next checks while keeping approvals and credit decisions strictly with authorized reviewers.
 - **Monochrome Design & Accessibility**: Pure neutral light/dark monochrome defaults, High Contrast, Larger Text, Reduce Motion, Privacy/Terms/Cookies modals, and keyboard navigation.
 
 ## Quick Setup (Windows — Recommended)
@@ -47,6 +57,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:exe /out:Custome
    ```
 4. Pull Ollama models (on host):
    ```powershell
+   ollama pull qwen2.5:3b
    ollama pull qwen2.5:7b
    ollama pull bge-m3:latest
    ```
@@ -72,12 +83,12 @@ docker compose up -d --build --wait
 docker compose exec -T backend uv run --no-sync alembic upgrade head
 docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog
 ```
-Docker serves the frontend on `http://localhost:3000`, backend on `http://127.0.0.1:8002`, and Keycloak on `http://localhost:8082`.
+Docker serves the single workbench URL at **http://localhost:3000** (Nginx proxies `/api/*` to the Waitress backend on internal `127.0.0.1:8002`), with Keycloak `26.8.4` on `http://localhost:8082` (persisted in the `keycloak_data` volume), Postgres + pgvector on `127.0.0.1:5433`, and Redis on `127.0.0.1:6379`.
 
 ## Team / Manager Access & First-Time Sign-In
 
 1. **Get the repository**: Clone or download ZIP from `https://github.com/vsxye/customer360` (if private, invite the team member under **Settings → Collaborators** — never share GitHub passwords).
-2. **Run setup**: Double-click **`setup_and_run.bat`** (the single setup file). When Docker Desktop is running, it builds and starts the entire stack in Docker (`postgres` `:5433`, `redis` `:6379`, `keycloak` `:8082`, `backend` `:8002`, `frontend` `:3000` or `:3001` if `:3000` is busy) — no local Python, `psycopg`, or Node.js required. It creates `backend\.env`, prompts for Oracle credentials if blank, checks Ollama models, runs Alembic + pgvector seed (skips re-embedding once all 40 rows exist), prints `/api/health`, and opens the browser. *(Pass `-Local` if you want local Python `:8001` + Vite `:5173`.)*
+2. **Run setup**: Double-click **`setup_and_run.bat`** (the single setup file). When Docker Desktop is running, it builds and starts the entire stack in Docker (`postgres` `:5433`, `redis` `:6379`, `keycloak` `26.8.4` on `:8082`, Waitress `backend` `:8002`, and `frontend` on **http://localhost:3000** — or `:3001` only if another app occupies `:3000`) with zero host Python, `psycopg`, or Node.js required. It creates `backend\.env`, prompts for Oracle credentials if blank, checks Ollama models (`qwen2.5:3b`, `qwen2.5:7b`, `bge-m3:latest`), runs Alembic + pgvector seed (`43 × 1024-dim` BGE-M3 embeddings), prints `/api/health`, and opens the browser. *(Pass `-Local` if you want local Python `:8001` + Vite `:5173`.)*
 3. **Oracle live database credentials**:
    - **Never commit Oracle credentials to git.** Share `ORACLE_USER`, `ORACLE_PASSWORD`, and `ORACLE_DSN` securely out-of-band (or use a dedicated read-only account) and enter them into local `backend\.env`.
    - Requires network/VPN access to the Oracle host (`192.168.0.24:1521/OASDV`). Without Oracle access, click **Open demo** on the lookup page to explore with synthetic data.
@@ -88,7 +99,7 @@ Docker serves the frontend on `http://localhost:3000`, backend on `http://127.0.
    - Go to **Users → Add user** → enter a username/email → **Create**.
    - Open **Credentials → Set password** → toggle **Temporary** **OFF** → **Save**.
    - Open **Role mapping → Assign role** → switch **`Filter by clients`** to **`Filter by realm roles`** → select **`analyst`** (or `executive` / `rm` / `admin`) → **Assign**.
-   - Return to `http://localhost:3000` (or `:3001` / `:5173`) and click **Sign in** with that account.
+   - Return to `http://localhost:3000` and click **Sign in** with that account.
    - *(Local dev option)* Set `AUTH_ENABLED=false` in local `backend\.env` and re-run `setup_and_run.bat` to bypass SSO during local testing.
 
 ## Testing & Verification
@@ -99,6 +110,7 @@ uv run ruff check app alembic tests scripts
 uv run python -m pytest -q
 uv run python -m scripts.audit_false_positives
 uv run python -m scripts.verify_20k_queries
+uv run python scripts/verify_banking_curriculum.py
 ```
 
 ## Notes

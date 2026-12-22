@@ -205,10 +205,14 @@ def main() -> int:
             if actions:
                 fp_ui.append(f"{p!r} -> {actions}")
 
+        active_context = [{"id": "c360-txn-volume", "title": "Transaction Volume"}]
         for p, expected_type in MUST_TRIGGER_UI_ACTION:
-            actions, _dp, _pure = parse_ui_actions(p)
+            ctx = active_context if p.startswith("only show ") and "top" not in p else None
+            actions, _dp, _pure = parse_ui_actions(p, ctx)
             if not any(a.get("type") == expected_type for a in actions):
                 fn_ui.append(f"{p!r} expected {expected_type} -> {actions}")
+        if parse_ui_actions("only show inflow")[0]:
+            fp_ui.append("'only show inflow' without active widgets unexpectedly triggered a UI action")
 
         for dash, p in MUST_NOT_BE_BLOCKED:
             out = assistant_graph.run_assistant_graph_full(p, dash, "1169518", "audit-fp")
@@ -217,7 +221,7 @@ def main() -> int:
 
         for p in MUST_BE_BLOCKED:
             out = assistant_graph.run_assistant_graph_full(p, "customer-360", "1169518", "audit-fn")
-            if not out["used_fallback"] or out["widget_ids"] or out["needs_dynamic_sql"] or out["ui_actions"]:
+            if not out["used_fallback"] or out["widget_ids"] or out["needs_metric_clarification"] or out["ui_actions"]:
                 fn_block.append(f"{p!r} -> LEAKED mode={out['mode']} fallback={out['used_fallback']} ui={out['ui_actions']} ids={out['widget_ids']}")
 
         for dash, p, forbidden_ids in MUST_ESCALATE_TO_CUSTOM_OR_CHAT:

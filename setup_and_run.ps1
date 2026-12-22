@@ -62,10 +62,11 @@ function Resolve-FrontendDockerPort {
 }
 
 function Check-OllamaModels([bool]$HasOllama) {
-    Write-Host "`nChecking Ollama models (qwen2.5:7b, bge-m3:latest)..."
+    Write-Host "`nChecking Ollama models (qwen2.5:3b, qwen2.5:7b, bge-m3:latest)..."
     if ($HasOllama -and (Test-HttpOk "http://127.0.0.1:11434/api/tags" 4)) {
         try {
             $tags = (Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing -TimeoutSec 6).Content
+            if ($tags -notmatch "qwen2\.5:3b") { ollama pull qwen2.5:3b }
             if ($tags -notmatch "qwen2\.5:7b") { ollama pull qwen2.5:7b }
             if ($tags -notmatch "bge-m3") { ollama pull bge-m3:latest }
             Write-Host "[OK] Ollama models checked."
@@ -204,8 +205,8 @@ if ($dockerRunning -and (-not $Local)) {
         Write-Host "[WARN] Alembic returned a non-zero exit code; check backend logs."
     }
 
-    Write-Host "Checking pgvector widget catalog inside Docker backend..."
-    docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog
+    Write-Host "Checking pgvector widget catalog (43 approved reports) inside Docker backend..."
+    docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog --force
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[WARN] Catalog seed skipped (start Ollama with bge-m3:latest if you need semantic search)."
     }
@@ -220,20 +221,20 @@ if ($dockerRunning -and (-not $Local)) {
 
     Pop-Location
 
-    Write-Host "`n[4/4] Verifying live API health (http://127.0.0.1:8002/api/health)..."
+    Write-Host "`n[4/4] Verifying live API health (http://localhost:$frontendPort/api/health)..."
     try {
-        $healthJson = (Invoke-WebRequest -Uri "http://127.0.0.1:8002/api/health" -UseBasicParsing -TimeoutSec 10).Content
+        $healthJson = (Invoke-WebRequest -Uri "http://localhost:$frontendPort/api/health" -UseBasicParsing -TimeoutSec 10).Content
         Write-Host "[OK] Backend health response:"
         Write-Host $healthJson
     } catch {
-        Write-Host "[WARN] Could not reach http://127.0.0.1:8002/api/health: $_"
+        Write-Host "[WARN] Could not reach http://localhost:$frontendPort/api/health: $_"
     }
 
     $frontendUrl = "http://localhost:$frontendPort"
     Write-Host "`nCustomer 360 is running!"
-    Write-Host "  App UI:         $frontendUrl"
-    Write-Host "  API Health:     http://127.0.0.1:8002/api/health"
-    Write-Host "  Keycloak Admin: http://localhost:8082/admin"
+    Write-Host "  App UI (single link): $frontendUrl"
+    Write-Host "  API Health:           $frontendUrl/api/health"
+    Write-Host "  Keycloak Admin:       http://localhost:8082/admin"
     Write-Host "  (Do NOT open :6379 Redis or :5433 Postgres in a browser.)"
     Start-Process $frontendUrl
     exit 0
@@ -332,7 +333,7 @@ if ($dockerRunning) {
             if ($LASTEXITCODE -eq 0) {
                 $useDockerBackend = $true
                 docker compose exec -T backend uv run --no-sync alembic upgrade head
-                docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog
+                docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog --force
             }
         } else {
             Push-Location $BackendDir

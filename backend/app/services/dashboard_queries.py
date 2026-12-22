@@ -303,6 +303,42 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         GROUP BY TRUNC(t.exec_date,'MM') ORDER BY month_start
         """,
     ),
+    "rm-all-performance": DashboardMetric(
+        "Relationship Manager Performance", "RM_ALL_PERFORMANCE", DATE_ONLY, "bank",
+        "Bank-wide performance summary across all uniquely assigned relationship managers: customers, deposit balances (LCY), loan accounts, MWK loan outstanding, and >90 DPD loans. Note: 'Retail' is the pooled retail bucket rather than an individual manager.",
+        """
+        WITH rm_map AS (
+            SELECT cust_no, MIN(relationship_mngr) AS rm_name
+            FROM dtmas_cif_details_fcubs
+            WHERE relationship_mngr IS NOT NULL
+            GROUP BY cust_no
+            HAVING COUNT(DISTINCT relationship_mngr) = 1
+        ),
+        deps AS (
+            SELECT r.rm_name, COUNT(DISTINCT a.cif_no) AS deposit_customers, SUM(a.lcy_bal) AS deposit_balance_lcy
+            FROM tvmas_cas_count_det a JOIN rm_map r ON r.cust_no = a.cif_no
+            WHERE a.exec_date = :exec_date
+              AND TRIM(a.ac_type) IN ('Demand Account','Savings Account','TD Account','Time Deposit')
+            GROUP BY r.rm_name
+        ),
+        loans AS (
+            SELECT r.rm_name, COUNT(DISTINCT l.lon_acc_no) AS loan_accounts,
+                   SUM(CASE WHEN l.ccy_code = 'MWK' THEN l.total_outstanding ELSE 0 END) AS mwk_loan_outstanding,
+                   COUNT(DISTINCT CASE WHEN l.od_days > 90 THEN l.lon_acc_no END) AS npl_loans
+            FROM tvmas_cl_details l JOIN rm_map r ON r.cust_no = l.cif_id
+            WHERE l.exec_date = :exec_date
+            GROUP BY r.rm_name
+        )
+        SELECT COALESCE(d.rm_name, l.rm_name) AS rm_name,
+               NVL(d.deposit_customers, 0) AS customers,
+               ROUND(NVL(d.deposit_balance_lcy, 0), 2) AS deposit_balance_lcy,
+               NVL(l.loan_accounts, 0) AS loan_accounts,
+               ROUND(NVL(l.mwk_loan_outstanding, 0), 2) AS mwk_loan_outstanding,
+               NVL(l.npl_loans, 0) AS npl_loans
+        FROM deps d FULL OUTER JOIN loans l ON l.rm_name = d.rm_name
+        ORDER BY deposit_balance_lcy DESC NULLS LAST, rm_name
+        """, 250,
+    ),
     "hob-revenue-kpis": DashboardMetric(
         "Total Revenue and Net Interest", "HOB_NET_INTEREST", DATE_ONLY, "bank",
         "CASA booked and accrued interest components by segment. Net interest follows the Head of Business source formula.", f"""
@@ -381,6 +417,19 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         ORDER BY exec_date
         """,
     ),
+    "mkt-dormant-by-branch": DashboardMetric(
+        "Dormant Accounts by Branch", "MARKETING_DORMANT_BY_BRANCH", DATE_ONLY, "bank",
+        "Distinct open CASA accounts marked dormant, by account branch. Frozen accounts are excluded.",
+        f"""
+        SELECT a.acc_branch_code AS branch_code, b.branch_name, COUNT(DISTINCT a.cif_acc_num) AS account_count
+        FROM tvmas_cas_details a
+        LEFT JOIN ({BRANCHES}) b ON b.branch_code=a.acc_branch_code
+        WHERE a.exec_date=:exec_date AND a.record_stat='O' AND a.acc_dormant_stat='Y'
+          AND NVL(a.acc_frozen_stat,'N')<>'Y'
+        GROUP BY a.acc_branch_code,b.branch_name
+        ORDER BY account_count DESC,a.acc_branch_code
+        """, 250,
+    ),
     "crd-npl-branch": DashboardMetric(
         "NPL Ratio by Branch", "CREDIT_NPL_BY_BRANCH", DATE_ONLY, "bank",
         "Loans over 90 days overdue as a share of disbursed amounts by branch and currency.", f"""
@@ -416,18 +465,18 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         """, 250,
     ),
     "agb-top-inflow": DashboardMetric(
-        "Top 10 Deposit Inflow Branches", "AGENCY_TOP_INFLOW_BRANCHES", DATE_ONLY, "bank",
-        "Month-to-date LCY credits on customer accounts, ranked by transaction branch. Oracle source does not identify agents.",
+        "Top 10 Deposit Inflow Branches", "AGENCY_TOP_INFLOW_BRANCHES", ("exec_date", "month_start"), "bank",
+        "LCY credits on customer accounts, ranked by transaction branch. Defaults to month to date and covers branches rather than individual agents.",
         f"""
         SELECT t.txn_branch AS branch_code,b.branch_name,SUM(t.lcy_amount) AS credit_inflow_lcy,
                COUNT(DISTINCT t.trn_ref_no) AS transactions
         FROM ftmas_atn_balance_fcubs t LEFT JOIN ({BRANCHES}) b ON b.branch_code=t.txn_branch
-        WHERE t.exec_date>=TRUNC(:exec_date,'MM') AND t.exec_date<:exec_date+1
+        WHERE t.exec_date>=:month_start AND t.exec_date<:exec_date+1
           AND t.cust_gl='A' AND t.drcr_ind='C' AND t.txn_branch IS NOT NULL
         GROUP BY t.txn_branch,b.branch_name
         ORDER BY credit_inflow_lcy DESC NULLS LAST,t.txn_branch
-        FETCH FIRST 10 ROWS ONLY
-        """, 10,
+        FETCH FIRST 250 ROWS ONLY
+        """, 250,
     ),
     "agb-branch-deposits": DashboardMetric(
         "Branch Deposit Ranking", "AGENCY_BRANCH_DEPOSIT_RANK", DATE_ONLY, "bank",
@@ -439,5 +488,19 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         ORDER BY deposit_balance_lcy DESC NULLS LAST,a.acc_branch_code
         FETCH FIRST 10 ROWS ONLY
         """, 10,
+    ),
+    "agb-inflow-by-account-currency": DashboardMetric(
+        "Deposit Inflow by Branch and Account Currency", "AGENCY_INFLOW_BY_ACCOUNT_CURRENCY",
+        ("exec_date", "month_start"), "bank",
+        "Credit inflows grouped by transaction branch and credited account currency, measured in MWK. Defaults to month to date.",
+        f"""
+        SELECT t.txn_branch AS branch_code, b.branch_name, t.ac_ccy AS currency,
+               SUM(t.lcy_amount) AS credit_inflow_lcy, COUNT(DISTINCT t.trn_ref_no) AS transactions
+        FROM ftmas_atn_balance_fcubs t LEFT JOIN ({BRANCHES}) b ON b.branch_code=t.txn_branch
+        WHERE t.exec_date>=:month_start AND t.exec_date<:exec_date+1
+          AND t.cust_gl='A' AND t.drcr_ind='C' AND t.txn_branch IS NOT NULL
+        GROUP BY t.txn_branch,b.branch_name,t.ac_ccy
+        ORDER BY credit_inflow_lcy DESC NULLS LAST,t.txn_branch,t.ac_ccy
+        """, 250,
     ),
 }

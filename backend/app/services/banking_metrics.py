@@ -32,8 +32,9 @@ METRICS = {
     **{wid: (metric.title, metric.tool) for wid, metric in DASHBOARD_METRICS.items()},
 }
 PROFILE_FIELDS = (
-    "cust_type", "business_segment", "risk_profile", "credit_rating", "cif_branch",
-    "cif_creation_date", "kyc_details",
+    "cust_type", "business_segment", "risk_profile", "risk_rating", "credit_rating",
+    "cif_branch", "branch_name", "cif_creation_date", "kyc_details",
+    "tenure_years", "tenure_months", "age_years", "per_sex", "relationship_mngr",
 )
 ACCOUNT_FIELDS = {"account_no", "cif_acc_num", "lon_acc_no", "debit_ac_no", "txn_ref_no", "borrower_ref"}
 
@@ -60,6 +61,7 @@ def reporting_params(as_of: date, cif: str, start_date: date | None = None) -> d
         "cust_no": cif,
         "exec_date": as_of,
         "start_date": start_date or year_start,
+        "month_start": start_date or as_of.replace(day=1),
         "year_start": start_date or year_start,
         "year": as_of.year,
         "prior_date": prior_year(1),
@@ -69,6 +71,7 @@ def reporting_params(as_of: date, cif: str, start_date: date | None = None) -> d
 
 def metric_results(
     widget_ids: list[str], cif: str, as_of_date: str, *, demo: bool, start_date: date | None = None,
+    expanded_rankings: bool = False,
 ):
     if demo:
         return {}
@@ -129,11 +132,49 @@ def metric_results(
             }
             for row in data["rows"]
         ]
+        if wid == "c360-profile" and data["rows"]:
+            from app.services.customer_summary import (
+                age_years,
+                lookup_branch_name,
+                lookup_nbs_risk_rating,
+                tenure_years_and_months,
+            )
+
+            raw_profile = data["rows"][0]
+            enriched = rows[0]
+            if raw_profile.get("cif_branch"):
+                branch_name = lookup_branch_name(str(raw_profile["cif_branch"]))
+                if branch_name:
+                    enriched["branch_name"] = branch_name
+            if not raw_profile.get("risk_profile"):
+                risk_rating = lookup_nbs_risk_rating(cif)
+                if risk_rating:
+                    enriched["risk_rating"] = risk_rating
+            t_years, t_months = tenure_years_and_months(raw_profile.get("cif_creation_date"), as_of)
+            if t_years is not None:
+                enriched["tenure_years"] = t_years
+                enriched["tenure_months"] = t_months
+            age_val = age_years(raw_profile.get("per_dt_of_birth"), as_of)
+            if age_val is not None:
+                enriched["age_years"] = age_val
+            if raw_profile.get("rm_id"):
+                enriched["rm_id_masked"] = "••••" + str(raw_profile["rm_id"])[-4:]
+            enriched["has_email"] = bool(raw_profile.get("per_e_mail"))
+            enriched["has_mobile"] = bool(raw_profile.get("per_mobile_number"))
+            enriched["has_home_phone"] = bool(raw_profile.get("hometelephone"))
+            enriched["has_national_id"] = bool(raw_profile.get("per_national_id"))
+            enriched["has_passport"] = bool(raw_profile.get("per_passport_no"))
         reason = None
         if not rows and metric and metric.scope == "relationship-manager":
             reason = "No rows for this reporting period and the selected customer's relationship manager."
-        return {**result, "tool": data["tool"], "source": "oracle-thin", "rows": rows, "message": reason,
-                "row_limit": APPROVED_QUERY_REGISTRY[tool].max_rows}
+        limit = APPROVED_QUERY_REGISTRY[tool].max_rows
+        if wid == "agb-top-inflow":
+            if expanded_rankings:
+                result["title"] = "Deposit Inflow by Branch"
+            else:
+                limit = 10
+        return {**result, "tool": data["tool"], "source": "oracle-thin", "rows": rows[:limit],
+                "message": reason, "row_limit": limit}
 
     if not ready or len(widget_ids) < 2:
         return {wid: get(wid) for wid in widget_ids}

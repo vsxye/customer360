@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
-import * as echarts from 'echarts';
+import type { EChartsOption } from 'echarts';
+import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import { graphic, init, use, type EChartsType } from 'echarts/core';
+import { CanvasRenderer } from 'echarts/renderers';
 import type { WidgetConfig } from '../types/dashboard';
 import { getMonochromePalette } from '../services/bankingWorkbenchApi';
+
+use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 
 interface Props {
   widget: WidgetConfig;
@@ -18,7 +24,7 @@ function tintHex(hex: string, idx: number): string {
   return `#${Math.round(r + (255 - r) * mix).toString(16).padStart(2, '0')}${Math.round(g + (255 - g) * mix).toString(16).padStart(2, '0')}${Math.round(b + (255 - b) * mix).toString(16).padStart(2, '0')}`;
 }
 
-function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOption {
+function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
   const unit = widget.valueUnit ? ` ${widget.valueUnit}` : '';
   const disp = widget.displayOptions;
   const showLabels = Boolean(disp?.showLabels);
@@ -38,8 +44,34 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
   const tooltipBg = isDark ? '#18181b' : '#09090b';
   const tooltipBorder = isDark ? '#3f3f46' : '#27272a';
   const palette = getMonochromePalette(isDark);
+  const stops = widget.gradient?.filter(hex => /^#[0-9a-f]{6}$/i.test(hex)) ?? [];
+  const dir = widget.gradientDirection;
+  const gradient = (horizontal: boolean) => {
+    if (stops.length < 2) return undefined;
+    const isDiagonal = dir === 'diagonal';
+    const isHoriz = dir ? dir === 'horizontal' : horizontal;
+    const x2 = isDiagonal || isHoriz ? 1 : 0;
+    const y2 = isDiagonal || !isHoriz ? 1 : 0;
+    return new graphic.LinearGradient(
+      0, 0, x2, y2,
+      stops.map((color, index) => ({ color, offset: index / (stops.length - 1) })),
+    );
+  };
+  const interpolateStop = (t: number): string => {
+    if (stops.length < 2) return stops[0] ?? palette[0];
+    const scaled = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+    const lo = Math.floor(scaled);
+    const hi = Math.min(stops.length - 1, lo + 1);
+    const f = scaled - lo;
+    const a = stops[lo], b = stops[hi];
+    const ch = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);
+    const mix = (i: number) => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * f).toString(16).padStart(2, '0');
+    return `#${mix(1)}${mix(3)}${mix(5)}`;
+  };
+  const verticalFill = gradient(false);
+  const horizontalFill = gradient(true);
 
-  const anim: Partial<echarts.EChartsOption> = reducedMotion
+  const anim: Partial<EChartsOption> = reducedMotion
     ? { animation: false }
     : {
         animation: true,
@@ -51,6 +83,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
       };
 
   const tooltipBase = {
+    renderMode: 'richText' as const,
     backgroundColor: tooltipBg,
     borderColor: tooltipBorder,
     borderWidth: 1,
@@ -63,7 +96,9 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
       value: widget.series[0]?.data[i] ?? 0,
       itemStyle: {
         color: widget.seriesColors?.[i]
-          ?? (widget.colorOverride ? tintHex(widget.colorOverride, i) : palette[i % palette.length]),
+          ?? (stops.length > 1
+            ? (widget.labels.length > 1 ? interpolateStop(i / (widget.labels.length - 1)) : horizontalFill)
+            : (widget.colorOverride ? tintHex(widget.colorOverride, i) : palette[i % palette.length])),
       },
     }));
     return {
@@ -108,7 +143,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
           name: s?.name ?? 'Value',
           type: 'bar',
           barMaxWidth: 18,
-          itemStyle: { color: barColor, borderRadius: [0, 3, 3, 0] },
+          itemStyle: { color: widget.seriesColors?.[0] ?? horizontalFill ?? barColor, borderRadius: [0, 3, 3, 0] },
           label: { show: disp?.showLabels ?? true, position: 'right', formatter: `{c}${unit}`, fontSize: 10, color: axisColor, fontWeight: 600 },
           data: s?.data ?? [],
         },
@@ -132,10 +167,10 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
           smooth: smoothLine ? 0.35 : false,
           symbol: 'circle',
           symbolSize: 5,
-          lineStyle: { width: 2, color: lineColor },
-          itemStyle: { color: lineColor },
+          lineStyle: { width: 2, color: widget.seriesColors?.[idx] ?? horizontalFill ?? lineColor },
+          itemStyle: { color: widget.seriesColors?.[idx] ?? stops[0] ?? lineColor },
           label: { show: showLabels, position: 'top', formatter: `{c}${unit}`, fontSize: 9, color: axisColor },
-          areaStyle: areaFill ? { color: lineColor, opacity: 0.06 } : undefined,
+          areaStyle: areaFill ? { color: verticalFill ?? lineColor, opacity: verticalFill ? 0.22 : 0.06 } : undefined,
           data: s.data,
         };
       }),
@@ -156,7 +191,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
         stack: 'total',
         barMaxWidth: 32,
         label: { show: showLabels, fontSize: 9, color: '#fafafa' },
-        itemStyle: { color: widget.seriesColors?.[idx] ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]) },
+        itemStyle: { color: widget.seriesColors?.[idx] ?? verticalFill ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]) },
         data: s.data,
       })),
     };
@@ -183,8 +218,8 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
               smooth: smoothLine ? 0.35 : false,
               symbolSize: 5,
               label: { show: showLabels, position: 'top', fontSize: 9, color: axisColor },
-              lineStyle: { width: 2, color: c },
-              itemStyle: { color: c },
+              lineStyle: { width: 2, color: widget.seriesColors?.[idx] ?? horizontalFill ?? c },
+              itemStyle: { color: widget.seriesColors?.[idx] ?? stops[0] ?? c },
               data: s.data,
             }
           : {
@@ -192,7 +227,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
               type: 'bar',
               barMaxWidth: 26,
               label: { show: showLabels, position: 'top', fontSize: 9, color: axisColor },
-              itemStyle: { color: c, borderRadius: [3, 3, 0, 0] },
+              itemStyle: { color: widget.seriesColors?.[idx] ?? verticalFill ?? c, borderRadius: [3, 3, 0, 0] },
               data: s.data,
             };
       }),
@@ -212,7 +247,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
       barMaxWidth: 28,
       label: { show: showLabels, position: 'top', formatter: `{c}${unit}`, fontSize: 9, color: axisColor },
       itemStyle: {
-        color: widget.seriesColors?.[idx] ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]),
+        color: widget.seriesColors?.[idx] ?? verticalFill ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]),
         borderRadius: [3, 3, 0, 0],
       },
       data: s.data,
@@ -222,13 +257,13 @@ function buildOption(widget: WidgetConfig, isDark: boolean): echarts.EChartsOpti
 
 export function EChartView({ widget, minHeight = 200, dark = false }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
+  const chartRef = useRef<EChartsType | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     if (!chartRef.current) {
-      chartRef.current = echarts.init(el);
+      chartRef.current = init(el);
     }
     chartRef.current.setOption(buildOption(widget, dark), { notMerge: true });
 

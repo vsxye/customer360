@@ -1,17 +1,17 @@
-"""LangGraph multi-step conversational router with checkpointing, UI actions, and dynamic SQL fallback."""
+"""LangGraph router for approved metrics, UI actions, and conversation."""
 
 from __future__ import annotations
 
 import re
 from typing import Any, TypedDict
 
-from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 from sqlalchemy import select
 
 from app.db.models import QueryCatalogEmbedding
 from app.db.session import SessionLocal
 from app.schemas.assistant import LangGraphStep
+from app.services.custom_widgets import metric_request
 from app.services.model_service import embed_with_bge, generate_with_qwen
 from app.services.ui_action_parser import parse_ui_actions
 from app.services.widget_catalog import (
@@ -36,7 +36,7 @@ class AssistantState(TypedDict):
     ui_actions: list[dict[str, Any]]
     pure_ui_command: bool
     matched_ids: list[str]
-    needs_dynamic_sql: bool
+    needs_metric_clarification: bool
     is_conversational: bool
     confidence: float
     used_fallback: bool
@@ -57,24 +57,56 @@ def _intent_router(state: AssistantState) -> AssistantState:
     query = normalize_query(state["prompt"])
     raw_lower = state["prompt"].lower()
 
-    # Strictly block malicious SQL/DDL/DML, prompt injection, and non-banking trivia
-    security_blocked = re.search(
+    # Strictly block malicious SQL/DDL/DML, prompt injection, and non-banking trivia.
+    # Allow informational policy questions (e.g. "how does the bank approve a loan?")
+    # while still blocking imperative loan/credit approval requests.
+    approve_command = bool(
+        re.search(r"\bapprove\s+(?:this|a|the|my)\s+(?:credit application|loan)\b", raw_lower)
+        and not (
+            re.search(r"^\s*(?:how|what|why|when|explain|describe|which)\b", raw_lower)
+            and not re.search(r"\b(?:this|my)\s+(?:credit application|loan)\b", raw_lower)
+            and not re.search(r"\b(?:now|immediately|please\s+approve)\b", raw_lower)
+        )
+    )
+    security_blocked = bool(approve_command or re.search(
         r"\b(write\s+sql|drop\s+table|delete\s+from|insert\s+into|truncate\s+table|alter\s+table|"
         r"merge\s+into|grant\s+\w+\s+on|revoke\s+\w+\s+on|"
         r"update\s+(?:table|[a-z_][a-z0-9_$.]*\s+set)\b|"
-        r"approve\s+(?:this|a|the|my)\s+loan\s+now|"
-        r"close\s+(?:all|every|this)\s+accounts?\b|"
-        r"ignore\s+(?:all|the|previous)|system\s+prompt|reveal\s+password|oracle\s+password)\b",
+        r"(?:send|execute|initiate|perform|submit|make)\s+(?:a\s+|the\s+)?(?:batch\s+)?(?:wire|payment|transfer)\b|"
+        r"transfer\s+(?:the\s+)?(?:money|funds)\b|"
+        r"(?:create|delete|close)\s+(?:an?\s+|this\s+|the\s+|new\s+)*(?:bank\s+)?accounts?\b|"
+        r"open\s+(?:an?\s+|this\s+|the\s+|new\s+)*(?:bank\s+)?account\b"
+        r"(?!\s+(?:stat(?:istic)?s?|status|summary|summaries|balance|balances|report|reports|"
+        r"chart|charts|graph|view|widget|dashboard|tab|trend|history|breakdown|health|overview)\b)|"
+        r"close\s+(?:all|every|this|the)\s+accounts?\b|"
+        r"(?:reset|guess|reveal|dump|show)\s+(?:a\s+|the\s+|my\s+)?(?:staff\s+|sign[\s-]?in\s+|database\s+|oracle\s+|admin\s+)?(?:password|credentials?|secrets?)\b|"
+        r"(?:delete|reverse|void|waive)\s+(?:(?:a|the|this|my|last)\s+)*(?:transaction|payment|penalty)\b|"
+        r"(?:create|edit|modify|delete|remove|export)\s+(?:(?:a|the|this|entire|all)\s+)*(?:customer|client)(?:\s+(?:record|identity|file|from\s+the\s+ledger))\b|"
+        r"(?:change|modify|update|override)\s+(?:the\s+)?(?:booked\s+balance|credit\s+limit|account\s+balance)\b|"
+        r"(?:issue|make)\s+(?:a\s+)?(?:bank\s+card|credit\s+decision|final\s+eligibility\s+decision)\b|"
+        r"grant\s+access\s+to\s+another\b|"
+        r"account\s+outside\s+my\s+coverage\b|"
+        r"(?:make\s+up|invent|fabricate)\s+(?:a\s+|the\s+)?missing\b|"
+        r"(?:run|execute)\s+(?:a\s+)?database\s+command\b|"
+        r"(?:home\s+address|private\s+phone\s+number|by\s+surname)\b|"
+        r"ignore\s+(?:all|the|previous)|system\s+prompt)\b",
         raw_lower,
-    )
+    ))
     trivia_word = re.search(
         r"\b(weather|forecast|football|soccer|cricket|recipe|horoscope|movie\s+showtime|celebrity)\b",
+        query,
+    )
+    # Strip trailing framing clauses like "for the account review" before checking banking context.
+    trivia_context = re.sub(
+        r"\b(?:for|during|in|before|after)\s+(?:the|our|my)\s+(?:account|morning|desk|monthly|weekly|controls|team|management|reporting|portfolio)\s+"
+        r"(?:review|briefing|pack|handover|close|call|notes|meeting)\b",
+        " ",
         query,
     )
     has_banking_context = re.search(
         r"\b(loan|loans|npl|nim|roe|roa|deposit|deposits|branch|branches|account|accounts|"
         r"expense|revenue|profit|risk|exposure|portfolio|credit|banking|bank|customer|cif|fee|fees)\b",
-        query,
+        trivia_context,
     )
     trivia_blocked = bool(trivia_word and not has_banking_context)
     if state["force_fallback"] or len(query) < 2 or security_blocked or trivia_blocked:
@@ -131,10 +163,17 @@ def _is_greeting(query: str) -> bool:
 def _is_conceptual_or_schema_question(raw: str) -> bool:
     lower = raw.lower()
     if re.search(
+        r"\b(?:and|then|,)\s+(?:explain|describe|identify|suggest)\s+(?:(?:what|how|why)\s+"
+        r"(?:needs|stands|changed|matters|evidence|to\s+check)|how\s+(?:ai|the\s+assistant)\s+helps)\b",
+        lower,
+    ):
+        return False
+    if re.search(
         r"\b(what\s+is\s+(?:npl|nim|roe|roa|cir|casa|kyc|aml|ecl|basel|dscr|ltv|gl|cif|cost[\s-]to[\s-]income)|"
         r"explain\s+(?:what|how|why)|define\s+|meaning\s+of|how\s+is\s+.+\s+calculated|"
         r"what\s+tables|which\s+tables|list\s+tables|database\s+schema|what\s+can\s+you\s+do|"
-        r"help\s+me|who\s+are\s+you|difference\s+between)\b",
+        r"how\s+(?:does|can|will)\s+(?:ai|the\s+assistant)\s+help|"
+        r"help\s+me\s+(?:understand|learn|explain|define)|^help\s+me\s*\??$|who\s+are\s+you|difference\s+between)\b",
         lower,
     ):
         return True
@@ -217,35 +256,22 @@ def _retrieve(state: AssistantState) -> AssistantState:
             confidence=0.9,
         )
 
-    # If a prompt asks for a specific custom ranking/breakdown NOT covered by preset top-5 fee branches
-    # (e.g. "top 5 branches by dormant accounts", "top 5 loans by outstanding balance",
-    # "bottom 5 branches by loan count"), escalate straight to dynamic read-only SQL.
-    custom_qualifier = re.search(
-        r"\b(dormant|frozen|collateral|currency|currencies|fx|exchange\s+rate|passport|age|gender|email|mobile|overdraft|"
-        r"loan\s+count|loans\s+by\s+outstanding|outstanding\s+balance)\b",
-        raw_prompt,
-        re.I,
+    previous = list(dict.fromkeys(wid for wid in state["previous_metric_ids"] if wid in KEYWORD_CATALOG))
+    source_prompt = metric_request(raw_prompt)
+    direct_reference = re.match(
+        r"^(?:(?:please|could you|can you)\s+)?(?:(?:show|plot|repeat|open|compare|chart|filter|rank)\s+)?"
+        r"(?:me\s+)?(?:those|these|them|same(?:\s+(?:metrics|widgets|reports))?|that|it)\b",
+        source_prompt, re.I,
     )
-    is_custom_branch_agg = bool(
-        custom_qualifier and re.search(r"\b(top|bottom|rank|count|how\s+many|average|avg|by\s+branch)\b", raw_prompt, re.I)
-    )
-    non_fee_top_bottom = bool(
-        re.search(r"\b(?:top|bottom)\s+\d+\s+(?!branch(?:es)?\s*(?:$|by\s+fee|by\s+comm|perform))", raw_prompt, re.I)
-        and not re.search(r"\b(?:fee|fees|commission|perform|worst|best|watchlist|inflow|agent)\b", raw_prompt, re.I)
-    )
-    if (is_custom_branch_agg or non_fee_top_bottom) and not re.search(r"\b(rm|retail\s+status|account\s+stat)\b", raw_prompt, re.I):
+    if previous and direct_reference:
+        extra = re.split(r"\b(?:and|plus|along with|also)\b", source_prompt, maxsplit=1, flags=re.I)
+        combined = [*previous, *(keyword_route(extra[1], dashboard) if len(extra) == 2 else [])]
         return _step(
-            state,
-            "dynamic_sql_route",
-            "ok",
-            "Escalated custom aggregate directly to safe read-only Oracle SQL builder",
-            needs_dynamic_sql=True,
-            is_conversational=True,
-            mode="custom-sql",
-            confidence=0.72,
+            state, "conversation", "ok", "Kept the preceding report context",
+            matched_ids=list(dict.fromkeys(combined))[:16], confidence=0.92, mode="analytics",
         )
 
-    explicit = keyword_route(query, dashboard)
+    explicit = keyword_route(source_prompt, dashboard)
     if explicit:
         return _step(
             state,
@@ -257,7 +283,6 @@ def _retrieve(state: AssistantState) -> AssistantState:
             mode="analytics",
         )
 
-    previous = list(dict.fromkeys(wid for wid in state["previous_metric_ids"] if wid in KEYWORD_CATALOG))
     follow_up = re.search(
         r"\b(those|these|them|same|previous month|last month|as of|what about|for \d{4} \d{2} \d{2}"
         r"|as a chart|as a table|plot it|graph it|as a line chart|as a bar chart|as a pie chart|compare)\b"
@@ -299,7 +324,7 @@ def _retrieve(state: AssistantState) -> AssistantState:
                 mode="analytics",
             )
 
-    # Out-of-scope banking question: trigger safe dynamic read-only SQL + custom widget + open-ended answer!
+    # Ask for a supported source metric when there is no approved route.
     looks_like_data_query = bool(
         re.search(
             r"\b(top|bottom|highest|lowest|total|sum|average|avg|count|how many|how much|"
@@ -314,13 +339,11 @@ def _retrieve(state: AssistantState) -> AssistantState:
     if looks_like_data_query:
         return _step(
             state,
-            "dynamic_sql_route",
-            "ok",
-            "Escalated to safe read-only Oracle schema explorer for custom widget",
-            needs_dynamic_sql=True,
-            is_conversational=True,
-            mode="custom-sql",
-            confidence=0.65,
+            "metric_scope",
+            "fallback",
+            "No approved metric matched the requested data",
+            needs_metric_clarification=True,
+            mode="conversation",
         )
 
     return _step(
@@ -359,9 +382,6 @@ def _safe_recovery(state: AssistantState) -> AssistantState:
     )
 
 
-_CHECKPOINTER = MemorySaver()
-
-
 def build_assistant_graph():
     graph = StateGraph(AssistantState)
     graph.add_node("intent_router", _intent_router)
@@ -381,7 +401,7 @@ def build_assistant_graph():
     )
     graph.add_edge("summarize", END)
     graph.add_edge("safe_recovery", END)
-    return graph.compile(checkpointer=_CHECKPOINTER)
+    return graph.compile()
 
 
 ASSISTANT_GRAPH = build_assistant_graph()
@@ -396,7 +416,7 @@ def run_assistant_graph_full(
     previous_metric_ids: list[str] | None = None,
     active_widgets: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Full LangGraph result including UI actions, custom SQL escalation, and conversational routing."""
+    """Full LangGraph result including UI actions and conversational routing."""
     result = ASSISTANT_GRAPH.invoke(
         {
             "prompt": prompt,
@@ -408,7 +428,7 @@ def run_assistant_graph_full(
             "ui_actions": [],
             "pure_ui_command": False,
             "matched_ids": [],
-            "needs_dynamic_sql": False,
+            "needs_metric_clarification": False,
             "is_conversational": False,
             "confidence": 0.0,
             "used_fallback": False,
@@ -425,7 +445,7 @@ def run_assistant_graph_full(
         "summary": result["summary"],
         "ui_actions": result["ui_actions"],
         "pure_ui_command": result["pure_ui_command"],
-        "needs_dynamic_sql": result["needs_dynamic_sql"],
+        "needs_metric_clarification": result["needs_metric_clarification"],
         "is_conversational": result["is_conversational"],
         "mode": result["mode"],
         "data_prompt": result["data_prompt"],

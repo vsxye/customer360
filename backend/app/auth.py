@@ -88,6 +88,26 @@ def require_auth(allowed_roles: tuple[str, ...] | None = None) -> Callable:
     return decorator
 
 
+def can_access_customer(cif: str) -> bool:
+    """Honor customer entitlements supplied by the signed Keycloak identity."""
+    if not settings.auth_enabled:
+        return settings.app_env == "development"
+    user = session.get("user") or {}
+    if "customer_360_all" in _extract_roles(user):
+        return True
+    entitlements = user.get("allowed_cifs")
+    if isinstance(entitlements, list):
+        return any(isinstance(item, str) and item == cif for item in entitlements)
+    return settings.app_env == "development"
+
+
+def can_access_report(scope: str) -> bool:
+    if settings.app_env == "development" or scope not in {"bank", "relationship-manager"}:
+        return True
+    roles = _extract_roles(session.get("user") or {})
+    return "bank_reporting" in roles
+
+
 def init_keycloak_auth(app: Flask) -> None:
     """Registers Keycloak OIDC provider with Authlib and auth session routes."""
     oauth.init_app(app)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import secrets
 from datetime import date, timedelta
 
 from flask import Flask, jsonify, request
@@ -8,7 +9,7 @@ from flask_cors import CORS
 from pydantic import ValidationError
 
 from app.agents.assistant_graph import run_assistant_graph_full
-from app.auth import init_keycloak_auth, require_auth
+from app.auth import can_access_customer, can_access_report, init_keycloak_auth, require_auth
 from app.config import settings
 from app.db.session import check_postgres
 from app.schemas.assistant import (
@@ -24,20 +25,26 @@ from app.services.conversation_service import (
     open_ended_banking_reply,
 )
 from app.services.customer_repository import parse_iso_date
-from app.services.oracle_intelligence import (
-    answer_with_dynamic_sql,
-    find_relevant_tables,
-    format_schema_context,
-    schema_summary,
-)
+from app.services.custom_widgets import customize_datasets, needs_full_ranking, requests_custom_view
+from app.services.oracle_intelligence import schema_summary
 from app.services.oracle_service import check_oracle, execute_approved_query, is_oracle_configured
 from app.services.redis_cache import check_redis
-from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS
+from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS, DASHBOARD_SCOPES
+
+_DEVELOPMENT_SESSION_KEY = secrets.token_urlsafe(48)
 
 
 def create_app() -> Flask:
+    configured_session_key = settings.flask_secret_key
+    strong_session_key = len(configured_session_key) >= 32 and configured_session_key != "dev-change-me-in-production"
+    if settings.app_env == "production" and (
+        not settings.auth_enabled or not strong_session_key
+    ):
+        raise RuntimeError("Production requires SSO and a deployment-specific Flask session key.")
     app = Flask(__name__)
-    app.secret_key = settings.flask_secret_key
+    app.secret_key = configured_session_key if strong_session_key else _DEVELOPMENT_SESSION_KEY
+    app.config.update(MAX_CONTENT_LENGTH=128 * 1024, SESSION_COOKIE_HTTPONLY=True,
+                      SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=settings.app_env == "production")
     origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
     CORS(app, resources={r"/api/*": {"origins": origins}}, supports_credentials=True)
 
@@ -94,10 +101,12 @@ def create_app() -> Flask:
         )
 
     @app.get("/api/schema/summary")
+    @require_auth(("admin",))
     def oracle_schema_info():
         return jsonify(schema_summary())
 
     @app.get("/api/query-registry")
+    @require_auth(("admin",))
     def query_registry_list():
         from app.services.query_registry import APPROVED_QUERY_REGISTRY
 
@@ -134,6 +143,8 @@ def create_app() -> Flask:
 
         if id_type not in {"cif", "account_no"} or not re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9-]{1,64}", identifier):
             return jsonify({"resolved": False, "message": "Enter a unique identifier: CIF or account number."}), 400
+        if id_type == "cif" and not can_access_customer(identifier):
+            return jsonify({"resolved": False, "message": "No customer matched that identifier."}), 404
         if not is_oracle_configured():
             if id_type == "account_no":
                 return jsonify({"resolved": False, "message": "Oracle is required to resolve account numbers."}), 503
@@ -149,6 +160,8 @@ def create_app() -> Flask:
             cust_no = str(matches[0]["cust_no"])
         else:
             cust_no = identifier
+        if not can_access_customer(cust_no):
+            return jsonify({"resolved": False, "message": "No customer matched that identifier."}), 404
         profile = fetch_customer_profile(cust_no, as_of_date)
         if profile["source"] != "oracle-thin":
             return jsonify({"resolved": False, "message": "The customer lookup could not reach Oracle."}), 503
@@ -162,35 +175,44 @@ def create_app() -> Flask:
     def customer_profile(cust_no: str):
         from app.services.customer_repository import fetch_customer_profile
 
-        return jsonify(fetch_customer_profile(cust_no, request.args.get("as_of_date", "2025-12-31")))
+        return customer_response(cust_no, fetch_customer_profile)
 
     @app.get("/api/customers/<cust_no>/accounts")
     @require_auth()
     def customer_accounts(cust_no: str):
         from app.services.customer_repository import fetch_customer_accounts
 
-        return jsonify(fetch_customer_accounts(cust_no, request.args.get("as_of_date", "2025-12-31")))
+        return customer_response(cust_no, fetch_customer_accounts)
 
     @app.get("/api/customers/<cust_no>/loans")
     @require_auth()
     def customer_loans(cust_no: str):
         from app.services.customer_repository import fetch_customer_loans
 
-        return jsonify(fetch_customer_loans(cust_no, request.args.get("as_of_date", "2025-12-31")))
+        return customer_response(cust_no, fetch_customer_loans)
 
     @app.get("/api/customers/<cust_no>/kpis")
     @require_auth()
     def customer_kpis(cust_no: str):
         from app.services.customer_repository import fetch_customer_kpis
 
-        return jsonify(fetch_customer_kpis(cust_no, request.args.get("as_of_date", "2025-12-31")))
+        return customer_response(cust_no, fetch_customer_kpis)
 
     @app.get("/api/customers/<cust_no>/summary")
     @require_auth()
     def customer_summary(cust_no: str):
         from app.services.customer_summary import fetch_customer_summary
 
-        return jsonify(fetch_customer_summary(cust_no, request.args.get("as_of_date", "2025-12-31")))
+        return customer_response(cust_no, fetch_customer_summary)
+
+    def customer_response(cust_no, fetch, *args):
+        if not re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9-]{1,64}", cust_no):
+            return jsonify({"message": "Enter a valid customer number."}), 400
+        if not can_access_customer(cust_no):
+            return jsonify({"message": "No customer matched that identifier."}), 404
+        response = jsonify(fetch(cust_no, request.args.get("as_of_date", "2025-12-31"), *args))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/api/customers/<cust_no>/<resource>")
     @require_auth()
@@ -207,9 +229,7 @@ def create_app() -> Flask:
         }
         if resource not in allowed:
             return jsonify({"error": f"Unknown customer resource '{resource}'"}), 404
-        return jsonify(
-            fetch_customer_dataset(cust_no, request.args.get("as_of_date", "2025-12-31"), resource)
-        )
+        return customer_response(cust_no, fetch_customer_dataset, resource)
 
     @app.get("/api/dashboards/<dashboard_id>/metrics")
     def dashboard_metrics(dashboard_id):
@@ -217,13 +237,19 @@ def create_app() -> Flask:
         if ids is None:
             return jsonify({"message": "Unknown dashboard."}), 404
         catalog = metric_catalog()
-        return jsonify({"metrics": [
-            {
-                "id": wid,
-                "title": wid.split("-", 1)[1].replace("-", " ").title(),
-                **catalog.get(wid, {}),
-            } for wid in ids
-        ]})
+        scope, scope_label = DASHBOARD_SCOPES.get(dashboard_id, ("bank", "Bank-wide"))
+        return jsonify({
+            "dashboard_id": dashboard_id,
+            "scope": scope,
+            "scope_label": scope_label,
+            "metrics": [
+                {
+                    "id": wid,
+                    "title": wid.split("-", 1)[1].replace("-", " ").title(),
+                    **catalog.get(wid, {}),
+                } for wid in ids
+            ],
+        })
 
     @app.post("/api/assistant/query")
     @require_auth()
@@ -242,6 +268,8 @@ def create_app() -> Flask:
 
         if not re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9-]{1,64}", body.cif):
             return jsonify({"message": "Enter a valid customer number."}), 400
+        if not (demo_mode or body.demo) and not can_access_customer(body.cif):
+            return jsonify({"message": "No customer matched that identifier."}), 404
         reporting_date = body.as_of_date
         start_date = None
         dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", body.prompt)
@@ -264,7 +292,7 @@ def create_app() -> Flask:
         ui_actions: list[dict] = []
         custom_widgets: list[dict] = []
         mode = "analytics"
-        needs_dynamic_sql = False
+        needs_metric_clarification = False
         is_conversational = False
         pure_ui_command = False
         data_prompt = body.prompt
@@ -292,71 +320,78 @@ def create_app() -> Flask:
             trace = graph_out["trace"]
             ui_actions = graph_out["ui_actions"]
             mode = graph_out["mode"]
-            needs_dynamic_sql = graph_out["needs_dynamic_sql"]
+            needs_metric_clarification = graph_out["needs_metric_clarification"]
             is_conversational = graph_out["is_conversational"]
             pure_ui_command = graph_out["pure_ui_command"]
             data_prompt = graph_out["data_prompt"]
 
+        catalog = metric_catalog()
+        scope_notes = []
+        bank_wide = bool(re.search(r"\b(?:bank[ -]wide|across (?:the|our) (?:whole )?bank|the entire bank)\b", body.prompt, re.I))
+        customer_only = bool(re.search(r"\b(?:the selected|this|this selected)\s+customer(?:'s)?\b", body.prompt, re.I))
+        if bank_wide != customer_only:
+            requested_scope = "bank" if bank_wide else "customer"
+            mismatched = [wid for wid in widget_ids if catalog[wid]["scope"] != requested_scope]
+            widget_ids = [wid for wid in widget_ids if wid not in mismatched]
+            scope_notes = [
+                f"{catalog[wid]['title']} is scoped to {catalog[wid]['scope'].replace('-', ' ')} data."
+                for wid in mismatched
+            ]
+            if mismatched and not widget_ids:
+                needs_metric_clarification = True
+        if not (demo_mode or body.demo):
+            if any(not can_access_report(catalog[wid]["scope"]) for wid in widget_ids):
+                return jsonify({"message": "Your role does not have access to one or more requested reports."}), 403
         datasets = metric_results(
             widget_ids, body.cif, reporting_date.isoformat(),
             demo=demo_mode or body.demo, start_date=start_date,
+            expanded_rankings=needs_full_ranking(body.prompt),
         )
 
-        # Safe dynamic read-only SQL fallback for out-of-scope banking questions
-        if needs_dynamic_sql and not demo_mode and not body.demo and not datasets:
-            custom_ds, sql_used, sql_err = answer_with_dynamic_sql(
-                data_prompt or body.prompt,
-                body.cif,
-                reporting_date,
-                body.dashboard_id,
-                widget_index=len(body.active_widgets) + 1,
+        custom_widgets, filter_notes = customize_datasets(body.prompt, datasets)
+        strict_custom = bool(
+            re.search(
+                r"\b(?:where|filter(?:ed)?\s+(?:to|by)|"
+                r"(?:custom|new|separate)\s+(?:(?:horizontal|stacked|bar|line|pie|donut)\s+)*(?:widget|view|table|chart)|"
+                r"by\s+(?:agents?|tellers?|devices?|regions?|districts?|age|gender|countries))\b",
+                body.prompt,
+                re.I,
             )
-            if custom_ds is not None:
-                custom_widgets.append(custom_ds)
-                datasets[custom_ds["id"]] = custom_ds
-                trace.append(LangGraphStep(
-                    node="dynamic_sql",
-                    status="ok",
-                    detail=f"Executed validated read-only query ({len(custom_ds['rows'])} row(s))",
-                ))
-                mode = "custom-sql"
-            elif sql_err:
-                trace.append(LangGraphStep(
-                    node="dynamic_sql",
-                    status="fallback",
-                    detail=sql_err[:140],
-                ))
-
-        customer_context: dict | None = None
-        if not demo_mode and not body.demo and is_oracle_configured() and not pure_ui_command and len(widget_ids) < 5:
-            try:
-                from app.services.customer_summary import fetch_customer_summary
-
-                cs = fetch_customer_summary(body.cif, reporting_date.isoformat())
-                prof = cs.get("profile") or {}
-                m = cs.get("metrics") or {}
-                customer_context = {
-                    "segment": prof.get("business_segment"),
-                    "branch": prof.get("branch_name") or prof.get("cif_branch"),
-                    "kyc_status": "Verified" if str(prof.get("kyc_details") or "").upper() == "V" else prof.get("kyc_details"),
-                    "credit_bureau_score_in_oracle": prof.get("credit_rating"),
-                    "risk_rating": m.get("risk_rating") or prof.get("risk_rating") or prof.get("risk_profile"),
-                    "tenure_years": m.get("tenure_years"),
-                    "deposits_total_lcy": m.get("deposits_total"),
-                    "loans_total_lcy": m.get("loans_total"),
-                    "net_position_lcy": m.get("net_position"),
-                    "revenue_ytd_lcy": m.get("total_revenue"),
-                    "net_cash_flow_ytd_lcy": m.get("net_cash_flow"),
-                    "products_count": m.get("products_count"),
-                    "accounts_count": m.get("accounts_count"),
-                    "loans_count": m.get("loans_count"),
-                    "delinquent_loans_count": m.get("delinquent_count"),
-                }
-            except Exception:
-                customer_context = None
+        )
+        if datasets and requests_custom_view(body.prompt) and filter_notes and strict_custom:
+            named_ids = {widget["base_metric_id"] for widget in custom_widgets}
+            datasets = {wid: data for wid, data in datasets.items() if wid in named_ids}
+            widget_ids = [wid for wid in widget_ids if wid in named_ids]
+            if not datasets:
+                needs_metric_clarification = True
+        if custom_widgets:
+            for widget in custom_widgets:
+                datasets[widget.pop("base_metric_id")] = widget
+            datasets = {data.get("id", wid): data for wid, data in datasets.items()}
+            trace.append(LangGraphStep(
+                node="custom_view", status="ok",
+                detail=f"Built {len(custom_widgets)} views from approved Oracle results",
+            ))
+            mode = "custom-view"
 
         if pure_ui_command and ui_actions:
-            summary = format_ui_action_summary(ui_actions)
+            active = {widget.get(key) for widget in body.active_widgets for key in ("id", "metric_id")}
+            widget_actions = {
+                "set_widget_color", "set_all_colors", "set_series_color", "set_palette", "set_gradient",
+                "set_chart_type", "set_chart_option", "set_widget_size", "rename_widget", "remove_widget",
+            }
+            applicable = [
+                action for action in ui_actions
+                if action["type"] not in widget_actions or (
+                    body.active_widgets and (
+                        action.get("scope") != "widgets" or active.intersection(action.get("target_ids", []))
+                    )
+                )
+            ]
+            summary = format_ui_action_summary(applicable)
+            if len(applicable) != len(ui_actions):
+                summary = (summary + " " if summary else "") + "Open the chart you want to customize and try again."
+            ui_actions = applicable
             used_fallback = False
             confidence = 1.0
         elif datasets:
@@ -368,14 +403,13 @@ def create_app() -> Flask:
             summary, narrated = conversational_reply(
                 body.prompt,
                 datasets,
-                history=body.conversation_history,
                 ui_actions=ui_actions,
                 dashboard_id=body.dashboard_id,
-                customer_context=customer_context,
+                narrate=body.narrate,
             )
             trace.append(LangGraphStep(
                 node="answer", status="ok",
-                detail="Narrated with Oracle-backed Qwen synthesis" if narrated else "Answered directly from Oracle rows",
+                detail="Qwen phrasing with verified facts" if narrated else "Answered directly from approved results",
             ))
         elif widget_ids:
             titles = metric_catalog()
@@ -388,17 +422,16 @@ def create_app() -> Flask:
                 summary += " " + format_ui_action_summary(ui_actions)
             else:
                 summary += " Ask me to recolor any chart, change chart types, or compare another metric."
+        elif needs_metric_clarification:
+            summary = "I couldn’t match that data request to an approved report. Name the metric to use, then tell me how you want to filter, rank, or chart it."
+        elif is_conversational and (demo_mode or body.demo or not body.narrate):
+            summary = "Try asking me to show demo accounts and loan position, compare a report, or apply a chart gradient."
         elif is_conversational and not used_fallback:
-            relevant_tbls = find_relevant_tables(data_prompt or body.prompt, limit=6)
-            schema_ctx = format_schema_context(relevant_tbls)
             summary, narrated = open_ended_banking_reply(
                 data_prompt or body.prompt,
                 body.dashboard_id,
-                body.cif,
                 reporting_date.isoformat(),
                 history=body.conversation_history,
-                customer_context=customer_context,
-                schema_context=schema_ctx,
             )
             if ui_actions:
                 summary = format_ui_action_summary(ui_actions) + "\n\n" + summary
@@ -408,24 +441,28 @@ def create_app() -> Flask:
                 detail="Open-ended Qwen banking answer" if narrated else "Fallback guidance",
             ))
 
-        # Best-effort audit record in Postgres (never blocks response)
+        if filter_notes or scope_notes:
+            summary += " " + " ".join([*scope_notes, *filter_notes])
+
+        # Record the operation without saving free-form text or client-provided demo traffic.
         try:
             from app.db.models import DashboardAuditLog
             from app.db.session import SessionLocal
 
-            with SessionLocal.begin() as db:
-                db.add(DashboardAuditLog(
-                    thread_id=body.thread_id[:128],
-                    dashboard_id=body.dashboard_id,
-                    cif=body.cif[:64],
-                    prompt=re.sub(r"\b\d{8,}\b", "[id]", body.prompt[:500]),
-                    matched_widgets=",".join([*widget_ids, *(cw["id"] for cw in custom_widgets)])[:500],
-                    used_fallback=used_fallback,
-                ))
+            if not demo_mode and not body.demo:
+                with SessionLocal.begin() as db:
+                    db.add(DashboardAuditLog(
+                        thread_id=body.thread_id,
+                        dashboard_id=body.dashboard_id,
+                        cif=body.cif,
+                        prompt=mode,
+                        matched_widgets=",".join([*widget_ids, *(cw["id"] for cw in custom_widgets)])[:500],
+                        used_fallback=used_fallback,
+                    ))
         except Exception:
             pass
 
-        return jsonify(AssistantQueryResponse(
+        response = jsonify(AssistantQueryResponse(
             widget_ids=widget_ids,
             used_fallback=used_fallback,
             confidence=confidence,
@@ -439,6 +476,8 @@ def create_app() -> Flask:
             custom_widgets=custom_widgets,
             as_of_date=reporting_date,
         ).model_dump(mode="json"))
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     return app
 

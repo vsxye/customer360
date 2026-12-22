@@ -30,12 +30,6 @@ function canScroll(target: EventTarget | null, dx: number, dy: number) {
   return false;
 }
 
-/**
- * Starting space:
- * - Column 0 (top-left): compact Account Details card (Name, inner CIF/Acc/Date box).
- * - Columns 1–3 (directly alongside it): full monochrome Customer Profile panel.
- * - Generated widgets pack horizontally side-by-side underneath in crisp 4-column bento masonry!
- */
 function packBentoColumns(
   accountHeight: number,
   profileHeight: number,
@@ -45,65 +39,52 @@ function packBentoColumns(
   positions: Record<string, Pos>,
   viewportWidth: number,
 ): { accountBox: Box; profileBox: Box | null; tileBoxes: Box[] } {
-  const usable = Math.max(980, viewportWidth - MARGIN * 2);
-  const colCount = 4;
-  const baseCol = Math.max(250, Math.min(340, Math.floor((usable - GAP * (colCount - 1)) / colCount)));
-  const colWidths = [
-    Math.min(300, Math.max(245, baseCol - 18)),
-    Math.max(280, baseCol + 14),
-    Math.max(265, baseCol - 6),
-    Math.max(295, baseCol + 10),
-  ];
-  const colXs: number[] = [];
-  let cursorX = MARGIN;
-  for (let c = 0; c < colCount; c += 1) {
-    colXs.push(cursorX);
-    cursorX += colWidths[c] + GAP;
-  }
+  const usable = Math.max(MIN_SIZE.width, viewportWidth - MARGIN * 2);
+  const columns = Math.max(1, Math.min(4, Math.floor((usable + GAP) / (255 + GAP))));
+  const colWidth = Math.floor((usable - GAP * (columns - 1)) / columns);
+  const colXs = Array.from({ length: columns }, (_, index) => MARGIN + index * (colWidth + GAP));
+  const pinned = new Map<string, Box>();
+  const tileSizes = tiles.map((tile, index) => sizes[tile.id] ?? {
+    width: tile.wide && columns > 1 ? 2 * colWidth + GAP : colWidth,
+    height: tile.height <= 265 ? 230 : index % 3 === 0 || tile.wide ? 400 : 310,
+  });
+  const accountSize = sizes[ACCOUNT_ID] ?? { width: colWidth, height: accountHeight };
+  const sideBySide = usable >= 820 && accountSize.width + GAP + 500 <= usable;
+  const profileX = sideBySide ? MARGIN + accountSize.width + GAP : MARGIN;
+  const profileSize = sizes[PROFILE_ID] ?? { width: usable - (profileX - MARGIN), height: profileHeight };
+  const pin = (id: string, size: Size) => {
+    if (positions[id]) pinned.set(id, { ...size, ...positions[id] });
+  };
+  pin(ACCOUNT_ID, accountSize);
+  if (hasProfile) pin(PROFILE_ID, profileSize);
+  tiles.forEach((tile, index) => pin(tile.id, tileSizes[index]));
 
-  const accSize: Size = sizes[ACCOUNT_ID] ?? { width: colWidths[0], height: accountHeight };
-  const accPos: Pos = positions[ACCOUNT_ID] ?? { x: colXs[0], y: MARGIN };
-  const accountBox: Box = { ...accSize, ...accPos };
-
-  let profileBox: Box | null = null;
-  let colBottoms: number[];
-
-  if (hasProfile) {
-    const spanW = colWidths[1] + GAP + colWidths[2] + GAP + colWidths[3];
-    const pSize: Size = sizes[PROFILE_ID] ?? { width: spanW, height: profileHeight };
-    const pPos: Pos = positions[PROFILE_ID] ?? { x: colXs[1], y: MARGIN };
-    profileBox = { ...pSize, ...pPos };
-    const topRowBottom = Math.max(accountBox.y + accountBox.height, profileBox.y + profileBox.height) + GAP;
-    colBottoms = [topRowBottom, topRowBottom, topRowBottom, topRowBottom];
-  } else {
-    colBottoms = [accountBox.y + accountBox.height + GAP, MARGIN, MARGIN, MARGIN];
-  }
-
-  const tileBoxes: Box[] = tiles.map((tile, idx) => {
-    const savedPos = positions[tile.id];
-    const savedSize = sizes[tile.id];
-
-    let targetCol: number;
-    if (!hasProfile && idx < 3) {
-      targetCol = idx + 1;
-    } else if (hasProfile && idx < 4) {
-      targetCol = idx;
-    } else {
-      targetCol = 0;
-      for (let c = 1; c < colCount; c += 1) {
-        if (colBottoms[c] < colBottoms[targetCol] - 12) targetCol = c;
+  const occupied = [...pinned.values()];
+  const place = (id: string, size: Size, xs: number[], startY = MARGIN): Box => {
+    const fixed = pinned.get(id);
+    if (fixed) return fixed;
+    let best: Box | undefined;
+    for (const x of xs) {
+      let y = startY;
+      const obstacles = occupied
+        .filter(box => x < box.x + box.width + GAP && x + size.width + GAP > box.x)
+        .sort((a, b) => a.y - b.y);
+      for (const box of obstacles) {
+        if (y < box.y + box.height + GAP && y + size.height + GAP > box.y) y = box.y + box.height + GAP;
       }
+      if (!best || y < best.y) best = { ...size, x, y };
     }
+    occupied.push(best!);
+    return best!;
+  };
 
-    const isTall = tile.wide || idx % 3 === 0;
-    const isShort = tile.height <= 265;
-    const defaultH = isShort ? 230 : isTall ? 400 : 310;
-    const width = savedSize?.width ?? colWidths[targetCol];
-    const height = savedSize?.height ?? Math.max(200, Math.min(540, defaultH));
-
-    const pos = savedPos ?? { x: colXs[targetCol], y: colBottoms[targetCol] };
-    if (!savedPos) colBottoms[targetCol] = pos.y + height + GAP;
-    return { ...pos, width, height };
+  const accountBox = place(ACCOUNT_ID, accountSize, [MARGIN]);
+  const profileBox = hasProfile ? place(PROFILE_ID, profileSize, [profileX],
+    sideBySide ? MARGIN : accountBox.y + accountBox.height + GAP) : null;
+  const tileBoxes = tiles.map((tile, index) => {
+    const size = tileSizes[index];
+    const possibleXs = colXs.filter(x => x + size.width <= MARGIN + usable);
+    return place(tile.id, size, possibleXs.length ? possibleXs : [MARGIN]);
   });
 
   return { accountBox, profileBox, tileBoxes };

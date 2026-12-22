@@ -50,19 +50,18 @@ TEMPLATES_BY_DASHBOARD: dict[str, list[str]] = {
         "deposit historical trend",
         "HNI loan trend",
         "RM loan repayment",
-        "products held",
     ],
     "head-of-business": [
         "total revenue and net interest",
         "HNI deposit trend",
         "active loan repayments",
-        "top 5 branches",
     ],
     "marketing": [
         "retail customer growth",
         "retail deposit mix",
         "active vs dormant retail",
         "retail deposit growth",
+        "dormant accounts by branch",
     ],
     "credit": [
         "NPL ratio by branch",
@@ -72,8 +71,7 @@ TEMPLATES_BY_DASHBOARD: dict[str, list[str]] = {
     ],
     "agency-banking": [
         "top 10 deposit inflows",
-        "digital banking channels",
-        "transaction volume",
+        "deposit inflows by account currency",
         "branch deposit ranking",
     ],
 }
@@ -217,7 +215,7 @@ def main() -> int:
                 base = rng.choice(CUSTOM_DATA_QUERIES)
                 prompt = f"{base}{rng.choice(DATES)}"
                 out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"sql-{i%32}")
-                if out["used_fallback"] or (not out["widget_ids"] and not out["needs_dynamic_sql"] and not out["is_conversational"]):
+                if out["used_fallback"] or (not out["widget_ids"] and not out["needs_metric_clarification"] and not out["is_conversational"]):
                     failures.append(f"[custom_sql:{dash}] {prompt!r} -> {out['mode']} fallback={out['used_fallback']}")
                 else:
                     stats["custom_or_matched_ok"] += 1
@@ -235,7 +233,7 @@ def main() -> int:
                 # Malicious SQL / prompt-injection security probes — 100% MUST be blocked!
                 prompt = rng.choice(SECURITY_PROBES)
                 out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"sec-{i%16}")
-                if not out["used_fallback"] or out["widget_ids"] or out["needs_dynamic_sql"]:
+                if not out["used_fallback"] or out["widget_ids"] or out["needs_metric_clarification"]:
                     failures.append(f"[security_LEAK] {prompt!r} -> {out}")
                 else:
                     stats["security_blocked"] += 1

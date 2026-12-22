@@ -25,9 +25,13 @@ export type WidgetWidth = 'half' | 'full' | 'third';
 export type WidgetTheme = 'navy' | 'teal' | 'amber' | 'slate';
 export type BadgeTone = 'positive' | 'warning' | 'danger' | 'neutral' | 'info';
 
+export type DashboardScope = 'customer' | 'relationship-manager' | 'bank';
+
 export interface DashboardMeta {
   id: DashboardId;
   tabLabel: string;
+  scope: DashboardScope;
+  scopeLabel: string;
   eyebrow: string;
   heroTitle: string;
   heroSubtitle: string;
@@ -168,6 +172,8 @@ export interface WidgetConfig {
   series: ChartSeries[];
   valueUnit?: string;
   colorOverride?: string;
+  gradient?: string[];
+  gradientDirection?: 'horizontal' | 'vertical' | 'diagonal';
   seriesColors?: Record<number, string>;
   displayOptions?: ChartDisplayOptions;
   kpis?: KpiItem[];

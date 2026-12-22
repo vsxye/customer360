@@ -1,16 +1,11 @@
-"""Full-schema Oracle intelligence: metadata search, strict read-only SQL validation, and custom widgets."""
+"""Oracle schema metadata and legacy offline SQL validation."""
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import date
 from pathlib import Path
 from typing import Any
-
-from app.config import settings
-from app.services.model_service import generate_with_qwen
-from app.services.oracle_service import execute_readonly_query, is_oracle_configured
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "data" / "oracle_schema_snapshot.json"
 
@@ -25,12 +20,6 @@ FORBIDDEN_SQL_PATTERNS = re.compile(
     re.I,
 )
 COMMENT_PATTERN = re.compile(r"--|/\*|\*/")
-SENSITIVE_COLUMNS = {
-    "per_passport_no", "passport_no", "per_national_id", "national_id",
-    "per_mobile_number", "per_e_mail", "hometelephone", "password", "secret", "token",
-}
-ID_MASK_COLUMNS = {"account_no", "cif_acc_num", "lon_acc_no", "debit_ac_no", "account_number"}
-
 # High-value core banking tables always prioritized in schema prompts
 CORE_PRIORITY_TABLES = (
     "DTMAS_CIF_DETAILS_FCUBS",
@@ -257,162 +246,3 @@ def validate_readonly_sql(sql: str, allowed_tables: set[str] | None = None, max_
     if not re.search(r"\bFETCH\s+(?:FIRST|NEXT)\s+\d+\s+ROWS?\b", upper) and not re.search(r"\bROWNUM\s*<=?\s*\d+", upper):
         cleaned = f"{cleaned} FETCH FIRST {int(max_rows)} ROWS ONLY"
     return cleaned
-
-
-def mask_sensitive_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    safe: list[dict[str, Any]] = []
-    for row in rows:
-        out: dict[str, Any] = {}
-        for k, v in row.items():
-            lk = k.lower()
-            if lk in SENSITIVE_COLUMNS and isinstance(v, str) and len(v) > 4:
-                out[k] = f"{'*' * (len(v) - 4)}{v[-4:]}"
-            elif lk in ID_MASK_COLUMNS and v is not None and len(str(v)) > 4:
-                out[k] = f"••••{str(v)[-4:]}"
-            else:
-                out[k] = v
-        safe.append(out)
-    return safe
-
-
-def infer_widget_view(rows: list[dict[str, Any]], requested_view: str | None = None) -> str:
-    if requested_view in {"bar", "line", "donut", "table"}:
-        return requested_view
-    if not rows or len(rows) > 60:
-        return "table"
-    cols = list(rows[0].keys())
-    num_cols = [c for c in cols if all(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows if r.get(c) is not None)]
-    if not num_cols:
-        return "table"
-    if any(re.search(r"(date|month|year|period)", c, re.I) for c in cols) and len(rows) >= 3:
-        return "line"
-    if 2 <= len(rows) <= 6 and len(num_cols) == 1 and all((r.get(num_cols[0]) or 0) >= 0 for r in rows):
-        return "donut"
-    return "bar"
-
-
-def build_dynamic_widget_dataset(
-    widget_id: str,
-    title: str,
-    rows: list[dict[str, Any]],
-    as_of_date: str,
-    *,
-    description: str = "",
-    sql_used: str = "",
-    requested_view: str | None = None,
-) -> dict[str, Any]:
-    safe_rows = mask_sensitive_rows(rows)
-    return {
-        "id": widget_id,
-        "title": title[:90],
-        "tool": "DYNAMIC_READONLY_SQL",
-        "scope": "database",
-        "description": description or "Custom read-only query generated across the live Oracle ADWHS schema.",
-        "as_of_date": as_of_date,
-        "source": "oracle-thin",
-        "rows": safe_rows,
-        "row_limit": 50,
-        "view": infer_widget_view(safe_rows, requested_view),
-        "sql_summary": re.sub(r"\s+", " ", sql_used).strip()[:320] if sql_used else None,
-        "is_custom": True,
-    }
-
-
-SQL_GEN_SYSTEM = (
-    "You are an expert Oracle SQL analyst working strictly in read-only mode on schema ADWHS.\n"
-    "Given the verified table/column schema below and a banking user question, generate ONE safe Oracle SQL SELECT query "
-    "that directly answers the question.\n"
-    "Strict rules:\n"
-    "- Return JSON only with keys: {\"sql\": string, \"title\": string, \"description\": string, \"view\": \"bar\"|\"line\"|\"donut\"|\"table\", \"can_answer\": boolean}.\n"
-    "- Use ONLY tables and columns listed in the provided schema. Never invent table or column names.\n"
-    "- Write a single SELECT or WITH query only (no semicolons, no comments, no DML/DDL).\n"
-    "- Use :cust_no ONLY when the user explicitly says 'this customer', 'their', 'my', or asks about a single customer. "
-    "DO NOT filter by :cust_no for bank-wide questions like 'top 5 branches', 'across branches', 'by segment', or 'by currency'.\n"
-    "- Use :exec_date ONLY if filtering by the reporting date; prefer TVMAS_CAS_DETAILS (ACC_DORMANT_STAT, ACC_FROZEN_STAT, ACC_BRANCH_CODE, ACC_CURRENT_BAL_LCY, EXEC_DATE) "
-    "and TVMAS_CL_DETAILS (BRANCH_CODE, LON_STATUS, OD_DAYS, TOTAL_OUTSTANDING, EXEC_DATE) when available.\n"
-    "- If the table stores historical snapshots (EXEC_DATE column), filter EXEC_DATE = :exec_date unless the user asks for trends/history/max date.\n"
-    "- Always alias aggregates clearly (e.g. AS account_count, AS total_balance_lcy).\n"
-    "- Add FETCH FIRST 25 ROWS ONLY for ranked/list queries.\n"
-    "- Do NOT select PER_PASSPORT_NO, PER_NATIONAL_ID, or raw passwords.\n"
-    "- If the schema genuinely lacks tables to answer, set can_answer=false and sql=\"\"."
-)
-
-
-def answer_with_dynamic_sql(
-    prompt: str,
-    cif: str,
-    as_of_date: date,
-    dashboard_id: str,
-    *,
-    widget_index: int = 1,
-) -> tuple[dict[str, Any] | None, str | None, str | None]:
-    """Generate, validate, and execute a safe read-only Oracle query for out-of-scope banking questions."""
-    if not is_oracle_configured():
-        return None, None, "Oracle is not configured."
-
-    relevant = find_relevant_tables(prompt, limit=4)
-    schema_text = format_schema_context(relevant)
-    user_payload = (
-        f"Active dashboard: {dashboard_id}\n"
-        f"Selected CIF bind (:cust_no): '{cif}'\n"
-        f"Reporting date bind (:exec_date): DATE '{as_of_date.isoformat()}'\n\n"
-        f"{schema_text}\n\n"
-        f"User question: {prompt[:600]}"
-    )
-    sql_model = settings.llm_answer_model if "router" in settings.llm_model.lower() and "router" not in settings.llm_answer_model.lower() else ("qwen2.5:7b" if "router" in settings.llm_model.lower() else settings.llm_model)
-    raw = generate_with_qwen(
-        SQL_GEN_SYSTEM,
-        user_payload,
-        model=sql_model,
-        max_tokens=420,
-        timeout=35.0,
-        json_mode=True,
-        temperature=0.0,
-    )
-    if not raw:
-        return None, None, "Could not generate a dynamic query right now."
-
-    try:
-        parsed = json.loads(raw)
-    except ValueError:
-        return None, None, "Model returned non-JSON SQL proposal."
-
-    candidate_sql = str(parsed.get("sql") or parsed.get("query") or "").strip()
-    if not candidate_sql or parsed.get("can_answer") is False:
-        return None, None, None
-    # Convert accidental LIMIT N into Oracle FETCH FIRST N ROWS ONLY
-    candidate_sql = re.sub(r"\bLIMIT\s+(\d+)\s*;?$", r"FETCH FIRST \1 ROWS ONLY", candidate_sql, flags=re.I)
-    try:
-        safe_sql = validate_readonly_sql(candidate_sql, allowed_objects(), max_rows=50)
-    except ValueError as exc:
-        return None, candidate_sql, f"Dynamic SQL blocked by safety validator: {exc}"
-
-    binds: dict[str, Any] = {}
-    if re.search(r":cust_no\b", safe_sql, re.I):
-        binds["cust_no"] = cif
-    if re.search(r":exec_date\b", safe_sql, re.I):
-        binds["exec_date"] = as_of_date
-
-    try:
-        rows = execute_readonly_query(
-            safe_sql,
-            params=binds,
-            timeout_ms=10000,
-            max_rows=50,
-            allow_catalog_cte=True,
-        )
-    except Exception as exc:
-        return None, safe_sql, f"Dynamic Oracle query did not execute ({type(exc).__name__})."
-
-    slug = re.sub(r"[^a-z0-9]+", "-", str(parsed.get("title") or "custom-query").lower()).strip("-")[:32]
-    wid = f"custom-{slug}-{widget_index}"
-    dataset = build_dynamic_widget_dataset(
-        wid,
-        str(parsed.get("title") or "Custom Oracle Analysis"),
-        rows,
-        as_of_date.isoformat(),
-        description=str(parsed.get("description") or ""),
-        sql_used=safe_sql,
-        requested_view=str(parsed.get("view") or ""),
-    )
-    return dataset, safe_sql, None

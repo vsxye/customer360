@@ -4,6 +4,7 @@ type Cell = string | number | boolean | null;
 
 export type Dataset = {
   id?: string;
+  metric_id?: string;
   title: string;
   tool?: string;
   description?: string;
@@ -12,9 +13,9 @@ export type Dataset = {
   source: 'oracle-thin' | 'demo' | 'unavailable' | 'unsupported' | 'partial';
   rows: Record<string, Cell>[];
   row_limit?: number;
+  primary_measure?: string | null;
   message?: string;
   view?: 'table' | 'line' | 'bar' | 'horizontal-bar' | 'stacked-bar' | 'combo' | 'donut';
-  sql_summary?: string | null;
   is_custom?: boolean;
 };
 
@@ -24,6 +25,7 @@ export type UiAction = {
     | 'set_all_colors'
     | 'set_series_color'
     | 'set_palette'
+    | 'set_gradient'
     | 'reset_colors'
     | 'set_chart_type'
     | 'set_chart_option'
@@ -41,6 +43,7 @@ export type UiAction = {
   color?: string;
   color_name?: string;
   palette?: string[];
+  direction?: 'horizontal' | 'vertical' | 'diagonal';
   load_all?: boolean;
   series_index?: number;
   option?: keyof ChartDisplayOptions | 'excludeSeries' | 'reset';
@@ -52,7 +55,14 @@ export type UiAction = {
   label?: string;
 };
 
-export type Metric = { id: string; title: string; tool?: string };
+export type Metric = { id: string; title: string; tool?: string; scope?: string };
+
+export type DashboardMetricsResponse = {
+  dashboard_id?: string;
+  scope?: string;
+  scope_label?: string;
+  metrics: Metric[];
+};
 
 export type QueryResult = {
   widget_ids: string[];
@@ -167,6 +177,8 @@ export function makeChart(
   options?: {
     dark?: boolean;
     colorOverride?: string;
+    gradient?: string[];
+    gradientDirection?: 'horizontal' | 'vertical' | 'diagonal';
     seriesColors?: Record<number, string>;
     chartTypeOverride?: ChartType;
     displayOptions?: ChartDisplayOptions;
@@ -185,21 +197,24 @@ export function makeChart(
 
   const unitKind = (col: string) => /pct|ratio|share|percent/i.test(col) ? 'percent'
     : /count|accounts|customers|rank|transactions|loans_financed/i.test(col) ? 'count' : 'value';
-  const preferred = ({
+  const preferred = dataset.primary_measure ?? ({
     'ceo-npl-segment': 'npl_pct',
     'crd-npl-branch': 'npl_pct',
     'ceo-cost-income': 'cost_to_income_pct',
     'cfo-branch-profit': 'net_result_lcy',
     'cfo-mtd-pnl': 'daily_change_lcy',
     'mkt-deposit-mix': 'balance_lcy',
+    'agb-top-inflow': 'credit_inflow_lcy',
+    'agb-branch-deposits': 'deposit_balance_lcy',
   } as Record<string, string>)[id];
   const primary = numbers.includes(preferred) ? preferred : numbers[0];
   const sameUnit = unitKind(primary);
   const units = new Set(dataset.rows.map(row => row.currency ?? row.unit).filter(Boolean));
-  if (units.size > 1 && sameUnit === 'value') return null;
+  if (units.size > 1 && sameUnit === 'value' && !primary.endsWith('_lcy')) return null;
 
   const disp = options?.displayOptions;
-  let measures = numbers.filter(col => unitKind(col) === unitKind(primary)).slice(0, 4);
+  let measures = [primary, ...numbers.filter(col => col !== primary && unitKind(col) === sameUnit
+    && (!primary.endsWith('_lcy') || col.endsWith('_lcy')))].slice(0, 4);
   if (disp?.onlySeries) {
     const q = disp.onlySeries.toLowerCase();
     const focused = measures.filter(col => col.toLowerCase().includes(q) || humanize(col).toLowerCase().includes(q));
@@ -219,8 +234,10 @@ export function makeChart(
       workingRows.sort((a, b) => formatValue(a[key]).localeCompare(formatValue(b[key])));
     } else if (sortCol) {
       workingRows.sort((a, b) => {
-        const va = Number(a[sortCol] ?? 0);
-        const vb = Number(b[sortCol] ?? 0);
+        const va = a[sortCol];
+        const vb = b[sortCol];
+        if (typeof va !== 'number') return typeof vb === 'number' ? 1 : 0;
+        if (typeof vb !== 'number') return -1;
         return disp.sortOrder === 'asc' ? va - vb : vb - va;
       });
     }
@@ -260,13 +277,13 @@ export function makeChart(
   const series = single
     ? [{
         name: dataset.title,
-        data: measures.map(col => Number(workingRows[0][col] ?? 0)),
+        data: measures.map(col => Number(workingRows[0][col] ?? NaN)),
         color: resolveSeriesColor(0),
         type: (chartType === 'line' ? 'line' : 'bar') as 'bar' | 'line',
       }]
     : (chartType === 'donut' ? [measures[0] ?? primary] : measures).map((col, index) => ({
         name: humanize(col),
-        data: workingRows.map(row => Number(row[col] ?? 0)),
+        data: workingRows.map(row => Number(row[col] ?? NaN)),
         color: resolveSeriesColor(index),
         type: (chartType === 'line' || (chartType === 'combo' && index === measures.length - 1 && measures.length > 1)
           ? 'line'
@@ -291,6 +308,8 @@ export function makeChart(
     labels,
     series,
     colorOverride: options?.colorOverride,
+    gradient: options?.gradient,
+    gradientDirection: options?.gradientDirection,
     seriesColors: options?.seriesColors,
     displayOptions: disp,
     tableColumns: [],

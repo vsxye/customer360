@@ -15,26 +15,38 @@ from app.services.customer_repository import (
     parse_iso_date,
 )
 from app.services.oracle_service import execute_readonly_query, is_oracle_configured
+from app.services.redis_cache import cache_get_json, cache_set_json, make_cache_key
 
 
-def _lookup_branch_name(branch_code: str | None) -> str | None:
+def lookup_branch_name(branch_code: str | None) -> str | None:
     if not branch_code or not is_oracle_configured():
         return None
+    code = str(branch_code).strip()
+    cache_key = make_cache_key("oracle-meta:branch", {"code": code})
+    cached = cache_get_json(cache_key)
+    if cached is not None:
+        return cached.get("value")
     try:
         rows = execute_readonly_query(
             "SELECT MAX(branch_name) AS branch_name FROM dtmas_brn_details_fcubs WHERE branch_code = :branch_code",
-            params={"branch_code": str(branch_code).strip()},
+            params={"branch_code": code},
             timeout_ms=4000,
             max_rows=1,
         )
-        return str(rows[0]["branch_name"]) if rows and rows[0].get("branch_name") else None
+        value = str(rows[0]["branch_name"]) if rows and rows[0].get("branch_name") else None
+        cache_set_json(cache_key, {"value": value}, ttl=3600)
+        return value
     except Exception:
         return None
 
 
-def _lookup_nbs_risk_rating(cust_no: str) -> str | None:
+def lookup_nbs_risk_rating(cust_no: str) -> str | None:
     if not cust_no or not is_oracle_configured():
         return None
+    cache_key = make_cache_key("oracle-meta:risk-rating", {"cust_no": cust_no})
+    cached = cache_get_json(cache_key)
+    if cached is not None:
+        return cached.get("value")
     try:
         rows = execute_readonly_query(
             "SELECT MAX(risk_rating) AS risk_rating FROM dtmas_cif_details_fcubs_nbs WHERE cust_no = :cust_no",
@@ -43,19 +55,41 @@ def _lookup_nbs_risk_rating(cust_no: str) -> str | None:
             max_rows=1,
         )
         val = rows[0].get("risk_rating") if rows else None
-        return str(val).strip() if val else None
+        value = str(val).strip() if val else None
+        cache_set_json(cache_key, {"value": value}, ttl=600)
+        return value
     except Exception:
         return None
 
 
-def _tenure_years(created_raw: Any, as_of: date) -> int | None:
+def tenure_years_and_months(created_raw: Any, as_of: date) -> tuple[int | None, int | None]:
     if not created_raw:
-        return None
+        return None, None
     try:
         created = date.fromisoformat(str(created_raw)[:10])
-        return max(0, as_of.year - created.year - ((as_of.month, as_of.day) < (created.month, created.day)))
+        if created > as_of:
+            return 0, 0
+        total_months = (as_of.year - created.year) * 12 + (as_of.month - created.month)
+        if as_of.day < created.day:
+            total_months -= 1
+        total_months = max(0, total_months)
+        return divmod(total_months, 12)
     except ValueError:
-        return None
+        return None, None
+
+
+def age_years(dob_raw: Any, as_of: date) -> int | None:
+    years, _ = tenure_years_and_months(dob_raw, as_of)
+    return years if years is not None and 0 <= years < 130 else None
+
+
+def _tenure_years(created_raw: Any, as_of: date) -> int | None:
+    years, _ = tenure_years_and_months(created_raw, as_of)
+    return years
+
+
+_lookup_branch_name = lookup_branch_name
+_lookup_nbs_risk_rating = lookup_nbs_risk_rating
 
 
 def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:

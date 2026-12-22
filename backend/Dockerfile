@@ -14,4 +14,4 @@ COPY alembic ./alembic
 
 EXPOSE 8000
 
-CMD ["uv", "run", "--no-sync", "python", "-m", "app.main"]
+CMD ["uv", "run", "--no-sync", "waitress-serve", "--listen=0.0.0.0:8000", "--threads=8", "--connection-limit=160", "--max-request-body-size=131072", "app.main:app"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from colorsys import hls_to_rgb
 from typing import Any
 
 # Pure monochrome neutral defaults live in the UI. Named colors apply only on explicit user request.
@@ -51,19 +52,72 @@ COLOR_MAP: dict[str, str] = {
     "grey": "#52525b",
     "silver": "#a1a1aa",
     "white": "#f4f4f5",
+    "steel blue": "#4682b4",
+    "dodger blue": "#1e90ff",
+    "hot pink": "#ff69b4",
+    "sea green": "#2e8b57",
+    "rebecca purple": "#663399",
+    "rebeccapurple": "#663399",
+    "salmon": "#fa8072",
+    "orchid": "#da70d6",
+    "plum": "#dda0dd",
+    "khaki": "#f0e68c",
+    "beige": "#f5f5dc",
+    "peach": "#ffdab9",
+    "ice blue": "#bde9fa",
     "monochrome": "#18181b",
     "mono": "#18181b",
     "grayscale": "#3f3f46",
     "greyscale": "#3f3f46",
+    "tangerine": "#f97316",
+    "lemon": "#eab308",
+    "chartreuse": "#84cc16",
+    "jade": "#059669",
+    "sage": "#6b8e78",
+    "azure": "#0ea5e9",
+    "cerulean": "#0284c7",
+    "midnight": "#1e1b4b",
+    "periwinkle": "#818cf8",
+    "copper": "#b45309",
+    "chocolate": "#7c2d12",
+    "graphite": "#3f3f46",
+    "cream": "#fef3c7",
+    "ivory": "#f5f5f4",
 }
 
+GRADIENT_PRESETS: dict[str, list[str]] = {
+    "sunset": ["#1e1b4b", "#be123c", "#f97316", "#facc15"],
+    "sunrise": ["#7c2d12", "#ea580c", "#fbbf24", "#fef3c7"],
+    "ocean": ["#0f172a", "#1d4ed8", "#0891b2", "#5eead4"],
+    "aurora": ["#0f766e", "#10b981", "#38bdf8", "#8b5cf6"],
+    "forest": ["#052e16", "#166534", "#10b981", "#a3e635"],
+    "fire": ["#450a0a", "#dc2626", "#f97316", "#fde047"],
+    "ember": ["#450a0a", "#b91c1c", "#ea580c", "#fbbf24"],
+    "plasma": ["#0d0887", "#7e03a8", "#cc4778", "#f89540", "#f0f921"],
+    "viridis": ["#440154", "#3b528b", "#21918c", "#5ec962", "#fde725"],
+    "rainbow": ["#dc2626", "#ea580c", "#eab308", "#16a34a", "#2563eb", "#7c3aed"],
+    "spectrum": ["#ef4444", "#f97316", "#facc15", "#22c55e", "#06b6d4", "#6366f1", "#a855f7"],
+    "pastel": ["#fca5a5", "#fdba74", "#fde68a", "#86efac", "#93c5fd", "#c4b5fd"],
+    "ice": ["#1e3a8a", "#0284c7", "#38bdf8", "#e0f2fe"],
+    "twilight": ["#0f172a", "#312e81", "#6d28d9", "#db2777"],
+    "tropical": ["#0f766e", "#06b6d4", "#84cc16", "#facc15", "#f97316"],
+    "berry": ["#4c0519", "#9f1239", "#db2777", "#c084fc"],
+    "copper": ["#451a03", "#92400e", "#d97706", "#fcd34d"],
+    "corporate": ["#0f172a", "#1e3a8a", "#0284c7", "#64748b"],
+    "slate": ["#09090b", "#334155", "#64748b", "#cbd5e1"],
+    "midnight": ["#020617", "#1e1b4b", "#3730a3", "#818cf8"],
+}
+GRADIENT_PRESETS_ALT = "|".join(sorted((re.escape(k) for k in GRADIENT_PRESETS), key=len, reverse=True))
+
 COLOR_NAMES_ALT = "|".join(sorted((re.escape(k) for k in COLOR_MAP), key=len, reverse=True))
-COLOR_VALUE_RE = rf"(#[0-9a-fA-F]{{6}}|#[0-9a-fA-F]{{3}}|\b(?:{COLOR_NAMES_ALT})\b)"
+RGB_RE = r"rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)"
+HSL_RE = r"hsla?\(\s*-?\d{1,5}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)"
+COLOR_VALUE_RE = rf"(#(?:[0-9a-f]{{6}}|[0-9a-f]{{3}})\b|{RGB_RE}|{HSL_RE}|\b(?:{COLOR_NAMES_ALT})\b)"
 
 DASHBOARD_ALIASES: list[tuple[str, str]] = [
     (r"\b(?:customer\s*360|c360|customer view|home)\b", "customer-360"),
     (r"\b(?:head\s+of\s+business|hob|commercial)\b", "head-of-business"),
-    (r"\b(?:agency\s+banking|agency|agb|agent network)\b", "agency-banking"),
+    (r"\b(?:branches\s*(?:&|and)\s*inflows?|agency\s+banking|agency|agb|agent network)\b", "agency-banking"),
     (r"\b(?:credit\s+dashboard|credit\s+risk|credit\s+tab|credit\s+view|^credit$)\b", "credit"),
     (r"\b(?:relationship\s+manager|\brm\b)\b", "rm"),
     (r"\b(?:marketing|growth\s+tab|mkt)\b", "marketing"),
@@ -133,6 +187,15 @@ def resolve_color(raw: str) -> str | None:
         if len(token) == 4:
             return f"#{token[1]*2}{token[2]*2}{token[3]*2}"
         return token
+    if re.fullmatch(RGB_RE, token):
+        channels = [int(value) for value in re.findall(r"\d+", token)[:3]]
+        if all(channel <= 255 for channel in channels):
+            return "#" + "".join(f"{channel:02x}" for channel in channels)
+    if re.fullmatch(HSL_RE, token):
+        hue, saturation, lightness = map(int, re.findall(r"-?\d+", token)[:3])
+        if saturation <= 100 and lightness <= 100:
+            channels = hls_to_rgb((hue % 360) / 360, lightness / 100, saturation / 100)
+            return "#" + "".join(f"{round(channel * 255):02x}" for channel in channels)
     return COLOR_MAP.get(token)
 
 
@@ -261,7 +324,8 @@ def _parse_single_clause(
         return actions, True
 
     # Sorting on existing charts
-    if re.search(r"\bsort\b", lower):
+    sort = re.search(r"\bsort\b", lower)
+    if sort:
         scope, ids = _match_targets(lower, active_widgets)
         order = (
             "asc" if re.search(r"\b(asc|ascending|lowest\s+to\s+highest|smallest\s+first|bottom\s+first)\b", lower)
@@ -269,22 +333,22 @@ def _parse_single_clause(
             else "desc"
         )
         actions.append({"type": "set_chart_option", "scope": scope, "target_ids": ids, "option": "sortOrder", "value": order, "label": f"Sorted chart ({order})"})
-        return actions, True
+        return actions, not bool(re.search(r"\b(?:show|open|pull|fetch|display|give|find)\b", lower[:sort.start()]))
 
     # Limit visible bars/rows on chart ("only show top 5", "limit to 8 bars", "show top 3 items")
-    topn_match = re.search(r"\b(?:only\s+show\s+top|show\s+only\s+top|limit\s+(?:chart|bars?|graph|items?)?\s*to|first)\s+(\d{1,2})\b", lower)
+    topn_match = re.search(r"\b(?:only\s+show\s+top|show\s+only\s+top|limit\s+(?:(?:the\s+)?(?:chart|bars?|graph|items?)\s+)?to|first)\s+(\d{1,2})\b", lower)
     if topn_match:
         n_val = max(1, min(50, int(topn_match.group(1))))
         scope, ids = _match_targets(lower, active_widgets)
         actions.append({"type": "set_chart_option", "scope": scope, "target_ids": ids, "option": "topN", "value": n_val, "label": f"Limited chart to top {n_val}"})
-        return actions, True
+        return actions, not bool(re.match(r"\d+\s+(?!rows?\b|items?\b|bars?\b|points?\b)[a-z]", lower[topn_match.start(1):]))
 
     # Focus or hide specific series/metric inside a chart ("only show inflow", "hide outflow", "show only interest")
     only_series_match = re.search(
         r"\b(?:only\s+show|show\s+only|focus\s+on|just\s+show|filter\s+(?:chart\s+)?to)\s+(?:the\s+)?([a-z][a-z\s_-]{2,24}?)(?:\s+(?:series|bar|line|column|metric))?$",
         lower,
     )
-    if only_series_match:
+    if only_series_match and active_widgets:
         metric_name = only_series_match.group(1).strip()
         if metric_name not in {"top", "all", "everything", "table", "chart", "graph", "me"} and not re.search(r"\b(accounts?|loans?|revenue|profit|npl|branches?)\b", metric_name):
             scope, ids = _match_targets(lower, active_widgets)
@@ -341,11 +405,17 @@ def _parse_single_clause(
         actions.append({"type": "set_accessibility", "key": "reducedMotion", "value": False, "label": "Animations enabled"})
         return actions, True
 
-    # Privacy / PII masking
-    if re.search(r"\b(?:mask|hide)\s+(?:pii|personal|contact|sensitive|details)\b", lower):
+    # Privacy / PII masking — require explicit PII/detail nouns so "show personal loan" never reveals PII.
+    if re.search(
+        r"\b(?:mask|hide)\s+(?:pii|details|(?:personal|contact|sensitive)\s+(?:info|information|details|data|fields))\b",
+        lower,
+    ):
         actions.append({"type": "set_pii_mask", "value": True, "label": "Masked sensitive customer fields"})
         return actions, True
-    if re.search(r"\b(?:reveal|unmask|show)\s+(?:pii|personal|contact|sensitive)\b", lower):
+    if re.search(
+        r"\b(?:reveal|unmask|show)\s+(?:pii|(?:personal|contact|sensitive)\s+(?:info|information|details|data|fields))\b",
+        lower,
+    ):
         actions.append({"type": "set_pii_mask", "value": False, "label": "Revealed customer contact fields"})
         return actions, True
 
@@ -394,7 +464,8 @@ def _parse_single_clause(
     # Remove / delete widget (never hijack "close all accounts", "drop off in deposits", or "close the month")
     if not re.search(
         r"\b(?:drop\s+(?:off|in|from|by)|close\s+(?:the\s+)?(?:month|year|quarter|day|book|books|account|accounts)|"
-        r"close\s+(?:all|every|this)\s+accounts?|delete\s+from|drop\s+table|delete\s+database|remove\s+customer|delete\s+account)\b",
+        r"close\s+(?:all|every|this)\s+accounts?|delete\s+from|drop\s+table|delete\s+database|"
+        r"delete\s+(?:a|the|this)\s+transaction|remove\s+(?:a|the)\s+customer|remove\s+customer|delete\s+account)\b",
         lower,
     ):
         has_widget_noun = bool(re.search(r"\b(?:widget|chart|card|graph|plot|panel)\b", lower))
@@ -427,7 +498,7 @@ def _parse_single_clause(
         r"\b(?:colou?r|recolou?r|paint|tint|highlight|shade|dye|make|turn|change|set)\b",
         lower,
     )
-    if color_verb:
+    if color_verb or re.search(r"\b(?:with|in)\s+" + COLOR_VALUE_RE, lower):
         # Look for explicit color word or hex value
         # Avoid false positives like "make a comparison" or "change reporting date"
         color_hit = re.search(
@@ -482,9 +553,16 @@ def _parse_single_clause(
         (r"\bbars?(?:\s+chart|\s+graph)?\b", "bar"),
         (r"\b(?:table|tabular|ledger|grid\s+view)\b", "table"),
     ]
-    if re.search(r"\b(?:change|switch|convert|turn|make|render|view|set|use)\b", lower) and not re.search(
-        r"\b(?:show|load|open|fetch|add|get|give|pull|bring|display)\b", lower
-    ):
+    chart_command = re.match(
+        r"^(?:(?:please|could you|can you|would you)\s+)*"
+        r"(change|switch|convert|turn|make|render|set|use|view(?=\s+(?:it|this|that|as|the chart)\b))\b",
+        lower,
+    )
+    requests_new_view = re.match(
+        r"\bmake\s+(?:me\s+)?(?:a\s+)?(?:custom\s+)?(?:chart|widget|table|view)\s+(?:of|for|with)\b",
+        lower[chart_command.start(1):] if chart_command else lower,
+    )
+    if chart_command and not requests_new_view:
         for pattern, ctype in chart_type_map:
             if re.search(pattern, lower):
                 scope, ids = _match_targets(lower, active_widgets)
@@ -548,8 +626,76 @@ def parse_ui_actions(
     ):
         return [], text, False
 
-    clauses = [c.strip() for c in re.split(r"\s*(?:\band\b|\bthen\b|\balso\b|[,;])\s*", text, flags=re.I) if c.strip()]
     all_actions: list[dict[str, Any]] = []
+    grad_dir_match = re.search(
+        rf"\b(diagonal|horizontal|vertical)\s+(?:(?:{GRADIENT_PRESETS_ALT}|multi[\s-]?colou?r)\s+)?(?:gradient|blend|fade)\b",
+        text, re.I,
+    )
+    grad_dir = grad_dir_match.group(1).lower() if grad_dir_match else None
+    sep = r"(?:\s*(?:,\s*(?:and\s+|then\s+)?|\band\b|\bthen\b|\bto\b|\binto\b|\bthrough\b|\bvia\b|->|→|/|\|)\s*)"
+    gradient = re.search(
+        r"\b(?:gradient|blend|fade|transition|colou?r\s+ramp|colou?r\s+scale)\b"
+        r"(?:\s+(?:effect|fill|from|of|with|using|in|between|colors?|colours?))*\s*[:\-]?\s*"
+        + COLOR_VALUE_RE + rf"(?:{sep}" + COLOR_VALUE_RE + r")+",
+        text, re.I,
+    )
+    preset_gradient = None if gradient else re.search(
+        rf"\b({GRADIENT_PRESETS_ALT})\s+(?:gradient|colou?r\s+ramp|colou?r\s+scale|palette\s+gradient)\b",
+        text, re.I,
+    )
+    # Also support bare "color ... with red, orange, yellow, green" (3+ explicit colors without writing "gradient")
+    multi_color_list = None if (gradient or preset_gradient) else re.search(
+        r"\b(?:multi[\s-]?colou?r\s+(?:gradient|fill|blend|bars?|chart)|colou?rs?\s*[:\-]?)\s*"
+        + COLOR_VALUE_RE + rf"(?:{sep}" + COLOR_VALUE_RE + r"){2,}",
+        text, re.I,
+    )
+    grad_match = gradient or preset_gradient or multi_color_list
+    if grad_match:
+        if preset_gradient:
+            preset_name = preset_gradient.group(1).lower()
+            colors = list(GRADIENT_PRESETS[preset_name])
+            label_text = f"Applied the {preset_name} {len(colors)}-color gradient"
+        else:
+            colors = [color for hit in re.finditer(COLOR_VALUE_RE, grad_match[0], re.I) if (color := resolve_color(hit[0]))]
+            label_text = f"Applied a {min(len(colors), 16)}-color gradient"
+        if len(colors) >= 2:
+            before = text[:grad_match.start()].strip()
+            tail = text[grad_match.end():].strip()
+            if not grad_dir:
+                tail_dir = re.match(r"^(?:\s*\(\s*)?(diagonal|horizontal|vertical)\b(?:\s*\))?", tail, re.I)
+                if tail_dir:
+                    grad_dir = tail_dir.group(1).lower()
+                    tail = tail[tail_dir.end():].strip()
+            action_prefix = re.search(
+                r"(?:^|\band\s+|\bthen\s+|;\s*)"
+                r"(?:apply|use|make|give(?!\s+me\b)|set|paint|recolou?r|colou?r)\b[^;]*$",
+                before, re.I,
+            )
+            if action_prefix and re.match(
+                r"\bmake\s+(?:me\s+)?(?:a\s+)?(?:custom\s+)?(?:chart|widget|table|view)\s+(?:of|for|with)\b",
+                action_prefix[0].lstrip(), re.I,
+            ):
+                action_prefix = None
+            if action_prefix:
+                scope, targets = _match_targets(action_prefix[0], active_widgets)
+                before = before[:action_prefix.start()].strip(" ,;")
+            else:
+                scope, targets = "latest", []
+                before = re.sub(r"\b(?:with|in|as|using)\s+(?:a\s+|an\s+)?$|\b(?:a|an|the)\s*$", "", before, flags=re.I)
+            action_obj: dict[str, Any] = {
+                "type": "set_gradient", "scope": scope, "target_ids": targets, "palette": colors[:16],
+                "label": label_text + (f" ({grad_dir})" if grad_dir else ""),
+            }
+            if grad_dir:
+                action_obj["direction"] = grad_dir
+            all_actions.append(action_obj)
+            text = f"{before.strip()} {tail}".strip()
+
+    # Preserve commas in rgb()/rgba()/hsl()/hsla() and inside quoted filter values.
+    parts = re.split(r'(\b(?:rgba?|hsla?)\([^)]*\)|"[^"]*")', text, flags=re.I)
+    protected = "".join(part if idx % 2 else re.sub(r"\s*(?:\band\b|\bthen\b|\balso\b|[,;])\s*", "\x00", part, flags=re.I)
+                        for idx, part in enumerate(parts))
+    clauses = [c.strip() for c in protected.split("\x00") if c.strip()]
     remaining: list[str] = []
 
     for clause in clauses:

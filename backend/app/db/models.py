@@ -12,7 +12,7 @@ class Base(DeclarativeBase):
 
 
 class QueryCatalogEmbedding(Base):
-    """Stores verified SQL widget descriptions + BGE 768-dim embeddings in pgvector."""
+    """Stores approved metric descriptions with 1024-dimensional BGE-M3 embeddings."""
 
     __tablename__ = "query_catalog_embeddings"
 
