@@ -43,6 +43,54 @@ const DEMO = SAMPLE_CUSTOMERS[0];
 const DEMO_DATE = DEMO.asOfDate;
 const LABELS = { 'oracle-thin': 'Oracle', demo: 'Demo', unavailable: 'Unavailable', unsupported: 'Unavailable', partial: 'Partial' };
 
+type RowFilterOp = 'eq' | 'neq' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte';
+type RowFilter = { id: string; column: string; op: RowFilterOp; value: string };
+
+const FILTER_OP_LABELS: Record<RowFilterOp, string> = {
+  eq: '=',
+  neq: '≠',
+  contains: 'contains',
+  gt: '>',
+  gte: '≥',
+  lt: '<',
+  lte: '≤',
+};
+
+function applyRowFilters<T extends Record<string, unknown>>(rows: T[], filters: RowFilter[], search: string): T[] {
+  const needle = search.trim().toLowerCase();
+  const active = filters.filter(f => f.column && f.value.trim() !== '');
+  if (!needle && !active.length) return rows;
+  return rows.filter(row => {
+    if (needle) {
+      const hit = Object.values(row).some(v => v != null && String(v).toLowerCase().includes(needle));
+      if (!hit) return false;
+    }
+    return active.every(f => {
+      const raw = row[f.column];
+      const targetStr = f.value.trim();
+      const targetLower = targetStr.toLowerCase();
+      const rawStr = raw == null ? '' : String(raw);
+      const rawLower = rawStr.toLowerCase();
+      if (f.op === 'contains') return rawLower.includes(targetLower);
+      const numRaw = typeof raw === 'number' ? raw : Number(rawStr.replace(/[,_\s]/g, ''));
+      const numTarget = Number(targetStr.replace(/[,_\s]/g, ''));
+      const bothNumeric = rawStr.trim() !== '' && targetStr !== '' && Number.isFinite(numRaw) && Number.isFinite(numTarget);
+      if (f.op === 'eq') return bothNumeric ? numRaw === numTarget : rawLower === targetLower;
+      if (f.op === 'neq') return bothNumeric ? numRaw !== numTarget : rawLower !== targetLower;
+      if (bothNumeric) {
+        if (f.op === 'gt') return numRaw > numTarget;
+        if (f.op === 'gte') return numRaw >= numTarget;
+        if (f.op === 'lt') return numRaw < numTarget;
+        if (f.op === 'lte') return numRaw <= numTarget;
+      }
+      if (f.op === 'gt') return rawLower > targetLower;
+      if (f.op === 'gte') return rawLower >= targetLower;
+      if (f.op === 'lt') return rawLower < targetLower;
+      return rawLower <= targetLower;
+    });
+  });
+}
+
 type Entry = Dataset & {
   id: string;
   tile: string;
@@ -54,6 +102,8 @@ type Entry = Dataset & {
   seriesColors?: Record<number, string>;
   chartTypeOverride?: ChartType;
   displayOptions?: ChartDisplayOptions;
+  rowFilters?: RowFilter[];
+  rowSearch?: string;
   forceFull?: boolean;
 };
 const GRADIENT_PRESETS_UI: { id: string; label: string; stops: string[] }[] = [
@@ -150,14 +200,25 @@ function Result({
     gradientSpread?: 'inside' | 'across' | null;
     chartTypeOverride?: ChartType | null;
     displayOptions?: ChartDisplayOptions | null;
+    rowFilters?: RowFilter[] | null;
+    rowSearch?: string | null;
   }) => void;
 }) {
   const bodyId = useId();
   const [customOpen, setCustomOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
   const columns = useMemo(() => [...new Set(entry.rows.flatMap(row => Object.keys(row)))], [entry.rows]);
+  const rowFilters = useMemo(() => entry.rowFilters ?? [], [entry.rowFilters]);
+  const rowSearch = entry.rowSearch ?? '';
+  const activeFilterCount =
+    rowFilters.filter(f => f.column && f.value.trim() !== '').length + (rowSearch.trim() ? 1 : 0);
+  const filteredRows = useMemo(
+    () => applyRowFilters(entry.rows, rowFilters, rowSearch),
+    [entry.rows, rowFilters, rowSearch],
+  );
   const chart = useMemo(
     () =>
-      makeChart(entry.id, entry, columns, {
+      makeChart(entry.id, { ...entry, rows: filteredRows }, columns, {
         dark,
         colorOverride: entry.colorOverride,
         gradient: entry.gradient,
@@ -167,17 +228,41 @@ function Result({
         chartTypeOverride: entry.chartTypeOverride,
         displayOptions: entry.displayOptions,
       }),
+    [entry, filteredRows, columns, dark],
+  );
+  const hasAnyChart = useMemo(
+    () =>
+      Boolean(
+        makeChart(entry.id, entry, columns, {
+          dark,
+          chartTypeOverride: entry.chartTypeOverride,
+        }),
+      ),
     [entry, columns, dark],
   );
+  const columnSamples = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const col of columns) {
+      const seen = new Set<string>();
+      for (const row of entry.rows) {
+        const val = row[col];
+        if (val == null || val === '') continue;
+        seen.add(String(val));
+        if (seen.size >= 25) break;
+      }
+      map[col] = [...seen];
+    }
+    return map;
+  }, [entry.rows, columns]);
   const [view, setView] = useState<'table' | 'chart'>(
-    entry.chartTypeOverride === 'table' || entry.view === 'table' || !chart ? 'table' : 'chart',
+    entry.chartTypeOverride === 'table' || entry.view === 'table' || !hasAnyChart ? 'table' : 'chart',
   );
   const opts = entry.displayOptions ?? {};
 
   useEffect(() => {
     if (entry.chartTypeOverride === 'table') setView('table');
-    else if (entry.chartTypeOverride && chart) setView('chart');
-  }, [entry.chartTypeOverride, chart]);
+    else if (entry.chartTypeOverride && hasAnyChart) setView('chart');
+  }, [entry.chartTypeOverride, hasAnyChart]);
 
   return (
     <article className="entry">
@@ -220,11 +305,13 @@ function Result({
         <div className="entry-body" id={bodyId}>
           <div className="entry-actions">
             <span className="mono">
-              {entry.rows.length} {entry.rows.length === 1 ? 'row' : 'rows'}
+              {activeFilterCount > 0
+                ? `${filteredRows.length} of ${entry.rows.length} rows · filtered`
+                : `${entry.rows.length} ${entry.rows.length === 1 ? 'row' : 'rows'}`}
               {entry.row_limit && entry.rows.length === entry.row_limit ? ' · cap reached' : ''}
               {entry.scope ? ` · ${humanize(entry.scope)}` : ''}
             </span>
-            {chart && (
+            {hasAnyChart && (
               <div className="view-toggle" role="group" aria-label="Result view">
                 <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>
                   Table
@@ -232,7 +319,7 @@ function Result({
                 <button type="button" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>
                   Chart
                 </button>
-                {view === 'chart' && (
+                {view === 'chart' && chart && (
                   <button
                     type="button"
                     aria-label="Cycle chart style"
@@ -248,7 +335,17 @@ function Result({
                 )}
               </div>
             )}
-            {chart && (
+            {columns.length > 0 && entry.rows.length > 0 && (
+              <button
+                type="button"
+                className={'quiet ' + (activeFilterCount > 0 ? 'filter-btn-active' : '')}
+                aria-expanded={filterOpen}
+                onClick={() => setFilterOpen(v => !v)}
+              >
+                {activeFilterCount > 0 ? `Filter (${activeFilterCount})` : 'Filter'}
+              </button>
+            )}
+            {hasAnyChart && (
               <button
                 type="button"
                 className="quiet"
@@ -262,6 +359,127 @@ function Result({
               Remove
             </button>
           </div>
+
+          {!filterOpen && activeFilterCount > 0 && (
+            <div className="active-filter-chips" aria-label="Active filters">
+              {rowSearch.trim() && (
+                <span className="filter-chip">
+                  <span>Search: {rowSearch.trim()}</span>
+                  <button type="button" aria-label="Clear search filter" onClick={() => onCustomize({ rowSearch: null })}>×</button>
+                </span>
+              )}
+              {rowFilters.filter(f => f.column && f.value.trim() !== '').map(f => (
+                <span className="filter-chip" key={f.id}>
+                  <span>{humanize(f.column)} {FILTER_OP_LABELS[f.op]} {f.value}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove filter ${humanize(f.column)}`}
+                    onClick={() => onCustomize({ rowFilters: rowFilters.filter(x => x.id !== f.id) })}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                className="quiet mini-btn"
+                onClick={() => onCustomize({ rowFilters: null, rowSearch: null })}
+              >
+                Clear
+              </button>
+            </div>
+          )}
+
+          {filterOpen && (
+            <div className="customize-panel filter-panel reveal-card" role="region" aria-label="Row filters">
+              <div className="customize-row">
+                <label htmlFor={`rsearch-${entry.tile}`}>Search</label>
+                <input
+                  id={`rsearch-${entry.tile}`}
+                  type="search"
+                  className="row-search-input"
+                  placeholder="Search all columns…"
+                  value={rowSearch}
+                  onChange={e => onCustomize({ rowSearch: e.target.value || null })}
+                />
+              </div>
+              {rowFilters.map(f => {
+                const listId = `vals-${entry.tile}-${f.id}`;
+                return (
+                  <div className="filter-rule-row" key={f.id}>
+                    <select
+                      aria-label="Filter column"
+                      value={f.column}
+                      onChange={e => onCustomize({
+                        rowFilters: rowFilters.map(x => (x.id === f.id ? { ...x, column: e.target.value } : x)),
+                      })}
+                    >
+                      {columns.map(col => (
+                        <option key={col} value={col}>{humanize(col)}</option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Filter operator"
+                      value={f.op}
+                      onChange={e => onCustomize({
+                        rowFilters: rowFilters.map(x => (x.id === f.id ? { ...x, op: e.target.value as RowFilterOp } : x)),
+                      })}
+                    >
+                      {(Object.keys(FILTER_OP_LABELS) as RowFilterOp[]).map(op => (
+                        <option key={op} value={op}>{FILTER_OP_LABELS[op]}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      list={listId}
+                      aria-label="Filter value"
+                      placeholder="Value…"
+                      value={f.value}
+                      onChange={e => onCustomize({
+                        rowFilters: rowFilters.map(x => (x.id === f.id ? { ...x, value: e.target.value } : x)),
+                      })}
+                    />
+                    <datalist id={listId}>
+                      {(columnSamples[f.column] ?? []).map(sample => (
+                        <option key={sample} value={sample} />
+                      ))}
+                    </datalist>
+                    <button
+                      type="button"
+                      className="quiet mini-btn"
+                      aria-label="Remove filter rule"
+                      onClick={() => onCustomize({ rowFilters: rowFilters.filter(x => x.id !== f.id) })}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+              <div className="filter-panel-actions">
+                <button
+                  type="button"
+                  className="quiet mini-btn"
+                  onClick={() => onCustomize({
+                    rowFilters: [
+                      ...rowFilters,
+                      { id: `${Date.now()}-${rowFilters.length}`, column: columns[0] ?? '', op: 'contains', value: '' },
+                    ],
+                  })}
+                >
+                  + Add filter
+                </button>
+                {(rowFilters.length > 0 || rowSearch.trim() !== '') && (
+                  <button
+                    type="button"
+                    className="quiet mini-btn"
+                    onClick={() => onCustomize({ rowFilters: null, rowSearch: null })}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {customOpen && chart && (
             <div className="customize-panel reveal-card" role="region" aria-label="Chart customization">
@@ -428,13 +646,24 @@ function Result({
           {entry.description && <p className="definition">{entry.description}</p>}
           {entry.message && <p className="empty">{entry.message}</p>}
 
-          {view === 'chart' && chart ? (
+          {activeFilterCount > 0 && filteredRows.length === 0 ? (
+            <div className="empty-filter-state">
+              <p className="empty">No returned rows match these filters.</p>
+              <button
+                type="button"
+                className="quiet mini-btn"
+                onClick={() => onCustomize({ rowFilters: null, rowSearch: null })}
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : view === 'chart' && chart ? (
             <div className="widget-chart">
               <Suspense fallback={<div className="chart-skeleton" role="status" aria-label="Loading chart" />}>
                 <EChartView widget={chart} minHeight={180} dark={dark} />
               </Suspense>
             </div>
-          ) : entry.rows.length > 0 ? (
+          ) : filteredRows.length > 0 ? (
             <div className="table-scroll" tabIndex={0} aria-label={entry.title + ' table'}>
               <table>
                 <thead>
@@ -445,7 +674,7 @@ function Result({
                   </tr>
                 </thead>
                 <tbody>
-                  {entry.rows.map((row, i) => (
+                  {filteredRows.map((row, i) => (
                     <tr key={i}>
                       {columns.map(column => (
                         <td key={column} className={typeof row[column] === 'number' ? 'numeric mono' : undefined}>
@@ -961,6 +1190,8 @@ export default function App() {
                   seriesColors: prev.seriesColors,
                   chartTypeOverride: entry.view ? undefined : prev.chartTypeOverride,
                   displayOptions: prev.displayOptions,
+                  rowFilters: prev.rowFilters,
+                  rowSearch: prev.rowSearch,
                 }
               : entry);
           });
@@ -1155,6 +1386,8 @@ export default function App() {
                 seriesColors: (patch.colorOverride === null || patch.gradient) ? undefined : e.seriesColors,
                 chartTypeOverride: patch.chartTypeOverride === undefined ? e.chartTypeOverride : (patch.chartTypeOverride ?? undefined),
                 displayOptions: patch.displayOptions === undefined ? e.displayOptions : (patch.displayOptions ?? undefined),
+                rowFilters: patch.rowFilters === undefined ? e.rowFilters : (patch.rowFilters ?? undefined),
+                rowSearch: patch.rowSearch === undefined ? e.rowSearch : (patch.rowSearch ?? undefined),
               };
             }),
           );
