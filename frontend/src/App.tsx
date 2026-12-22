@@ -500,6 +500,7 @@ export default function App() {
   const [positions, setPositions] = useState<Record<string, Pos>>({});
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
   const [metrics, setMetrics] = useState<Metric[]>([]);
+  const [activeScopeLabel, setActiveScopeLabel] = useState('');
   const [chosenMetric, setChosenMetric] = useState('');
   const [filter, setFilter] = useState('');
   const [activity, setActivity] = useState<QueryResult['trace']>([]);
@@ -527,6 +528,8 @@ export default function App() {
   );
   const hasCustomColors = entries.some(item => Boolean(item.gradient?.length || item.colorOverride || (item.seriesColors && Object.keys(item.seriesColors).length)));
   const lastReply = turns.at(-1);
+  const bothCollapsed = !navOpen && !chatOpen;
+  const hasDashWidgets = entries.some(entry => entry.dashboardId === dashboardId);
   const drawer = compact && customer ? (chatOpen ? 'assistant' : navOpen ? 'navigation' : null) : null;
 
   useEffect(() => {
@@ -549,9 +552,11 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     setMetrics([]);
+    setActiveScopeLabel('');
     void fetchJson<{ metrics: Metric[]; scope_label?: string }>('/dashboards/' + dashboardId + '/metrics', { signal: controller.signal })
       .then(data => {
         setMetrics(data.metrics);
+        if (data.scope_label) setActiveScopeLabel(data.scope_label);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -1040,7 +1045,8 @@ export default function App() {
         >
           {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
         </button>
-        <div className="gate-shell reveal-card">
+        <div className="gate-shell reveal-card glass-sheen">
+          {(lookingUp || session === 'loading') && <span className="busy-beam" aria-hidden="true" />}
           <aside className="gate-aside">
             <Brand variant="gate" />
             <div>
@@ -1327,7 +1333,79 @@ export default function App() {
       </aside>
 
       <main id="workspace" className="workspace" tabIndex={-1} inert={Boolean(drawer)}>
-        {(!navOpen || compact) && (
+        <header
+          className={'slide-topbar ' + (bothCollapsed ? 'is-open' : '')}
+          aria-hidden={!bothCollapsed}
+          inert={!bothCollapsed}
+        >
+          {busy && <span className="busy-beam" aria-hidden="true" />}
+          <div className="slide-topbar-left">
+            <button
+              type="button"
+              ref={bothCollapsed ? navToggle : undefined}
+              className="icon-button quiet"
+              aria-expanded={navOpen}
+              aria-label="Show dashboards"
+              title="Show dashboards"
+              onClick={() => {
+                if (compact) setChatOpen(false);
+                setNavOpen(true);
+              }}
+            >
+              <PanelLeft size={16} aria-hidden="true" />
+            </button>
+            <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark compact-wordmark topbar-wordmark" />
+            <span className="brand-divider topbar-wordmark-sep" aria-hidden="true" />
+            <h1>{dashboard.tabLabel}</h1>
+            <span className="scope-badge">{activeScopeLabel || dashboard.scopeLabel}</span>
+          </div>
+
+          <div className="slide-topbar-right">
+            {hasDashWidgets && bothCollapsed && (
+              <>
+                <label className="visually-hidden" htmlFor="ledger-filter">Filter widgets</label>
+                <input
+                  id="ledger-filter"
+                  type="search"
+                  placeholder="Find a widget"
+                  value={filter}
+                  onChange={event => setFilter(event.target.value)}
+                />
+                {hasCustomColors && (
+                  <button type="button" className="quiet" onClick={resetAllColors} title="Return charts to monochrome">
+                    <RotateCcw size={13} aria-hidden="true" />
+                    Mono
+                  </button>
+                )}
+                <button type="button" className="quiet" onClick={clearBoard}>
+                  Clear
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="icon-button quiet theme-toggle-btn"
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={() => setDark(v => !v)}
+            >
+              {dark ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              ref={bothCollapsed ? dock : undefined}
+              className="assistant-toggle topbar-assistant-btn"
+              aria-expanded={chatOpen}
+              onClick={openAssistant}
+            >
+              <MessageCircle size={14} aria-hidden="true" />
+              <span>Assistant</span>
+              {busy && <span className="assistant-pulse" aria-label="Working" />}
+            </button>
+          </div>
+        </header>
+
+        {!bothCollapsed && !navOpen && (
           <div className="floating-pill floating-left">
             <button
               type="button"
@@ -1343,52 +1421,45 @@ export default function App() {
             >
               <PanelLeft size={16} aria-hidden="true" />
             </button>
-            <span className="topbar-brand">
-              <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark compact-wordmark" />
-              <span className="brand-divider" aria-hidden="true" />
-              <span className="brand-product-inline">Customer360</span>
-            </span>
           </div>
         )}
 
-        <div className={'floating-pill floating-right ' + (chatOpen ? 'is-chat-open' : '')}>
-          {entries.some(entry => entry.dashboardId === dashboardId) && !chatOpen && (
-            <>
-              <label className="visually-hidden" htmlFor="ledger-filter">Filter widgets</label>
-              <input
-                id="ledger-filter"
-                type="search"
-                placeholder="Find a widget"
-                value={filter}
-                onChange={event => setFilter(event.target.value)}
-              />
-              {hasCustomColors && (
-                <button type="button" className="quiet" onClick={resetAllColors} title="Return charts to monochrome">
-                  <RotateCcw size={13} aria-hidden="true" />
-                  Mono
+        {!bothCollapsed && !chatOpen && (
+          <div className="floating-pill floating-right">
+            {hasDashWidgets && (
+              <>
+                <label className="visually-hidden" htmlFor="ledger-filter">Filter widgets</label>
+                <input
+                  id="ledger-filter"
+                  type="search"
+                  placeholder="Find a widget"
+                  value={filter}
+                  onChange={event => setFilter(event.target.value)}
+                />
+                {hasCustomColors && (
+                  <button type="button" className="quiet" onClick={resetAllColors} title="Return charts to monochrome">
+                    <RotateCcw size={13} aria-hidden="true" />
+                    Mono
+                  </button>
+                )}
+                <button type="button" className="quiet" onClick={clearBoard}>
+                  Clear
                 </button>
-              )}
-              <button type="button" className="quiet" onClick={clearBoard}>
-                Clear
-              </button>
-            </>
-          )}
-          {!chatOpen && (
+              </>
+            )}
             <button
               type="button"
-              className="icon-button quiet"
+              className="icon-button quiet theme-toggle-btn"
               aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
               title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
               onClick={() => setDark(v => !v)}
             >
               {dark ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
             </button>
-          )}
-          {!chatOpen && (
             <button
               type="button"
               ref={dock}
-              className="assistant-toggle"
+              className="assistant-toggle topbar-assistant-btn"
               aria-expanded={chatOpen}
               onClick={openAssistant}
             >
@@ -1396,8 +1467,8 @@ export default function App() {
               <span>Assistant</span>
               {busy && <span className="assistant-pulse" aria-label="Working" />}
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {(error || (!chatOpen && (busy || lastReply?.actor === 'Assistant'))) && (
           <div className={'request-status floating-status ' + (error ? 'has-error' : '')} role="status">
@@ -1416,7 +1487,7 @@ export default function App() {
 
         {!canvasActive && !entries.some(entry => entry.dashboardId === dashboardId) ? (
           <section className="blank-canvas" aria-label="Blank workspace">
-            <div className="blank-canvas-card reveal-card">
+            <div className="blank-canvas-card reveal-card glass-sheen">
               <div className="brand brand-gate">
                 <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
                 <span className="brand-divider" aria-hidden="true" />
@@ -1492,6 +1563,7 @@ export default function App() {
         }}
       >
         <header className="chat-head">
+          {busy && <span className="busy-beam" aria-hidden="true" />}
           <div>
             <h2 id="chat-title">Assistant</h2>
             <p className="mono">{dashboard.tabLabel} · {customer.date}</p>
@@ -1538,7 +1610,10 @@ export default function App() {
             {busy && (
               <div className="thinking-bar" role="status" aria-label="Generating answer">
                 <span className="shimmer-track" />
-                <span>Analyzing Oracle records…</span>
+                <span className="thinking-row">
+                  <span>Analyzing Oracle records</span>
+                  <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
+                </span>
               </div>
             )}
 
