@@ -315,7 +315,15 @@ try {
         }
     }
 
-    $existingBackendDir = (& docker inspect banking-flask-langgraph --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' 2>$null | Out-String).Trim()
+    $existingBackendDir = $null
+    $existingBackendLabels = & {
+        $ErrorActionPreference = 'Continue'
+        & docker inspect banking-flask-langgraph --format '{{json .Config.Labels}}' 2>$null
+    }
+    if ($LASTEXITCODE -eq 0 -and $existingBackendLabels) {
+        $existingBackendDir = ($existingBackendLabels | ConvertFrom-Json).'com.docker.compose.project.working_dir'
+    }
+
     if ($existingBackendDir -and ($existingBackendDir.TrimEnd('\') -ine $PSScriptRoot.TrimEnd('\'))) {
         Write-Host "[WARN] Running backend container came from another folder: $existingBackendDir"
         Write-Host "       Recreating from $PSScriptRoot so this folder's backend\.env is used."
