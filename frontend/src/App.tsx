@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   UsersRound,
 } from 'lucide-react';
+import rumangoWordmark from './assets/rumango-wordmark.png';
 import { CustomerCard, type Customer } from './components/CustomerCard';
 import { CustomerProfilePanel } from './components/CustomerProfilePanel';
 import { LegalModal, type LegalDocType } from './components/LegalModal';
@@ -112,17 +113,24 @@ const DASHBOARD_ICONS = [
 function tileDimensions(entry: Entry) {
   const fields = Object.keys(entry.rows[0] ?? {}).length;
   const compact = entry.rows.length <= 1 && entry.view !== 'bar' && entry.view !== 'line';
-  const wide = entry.forceFull || (!compact && (fields >= 6 || entry.rows.length > 10 || entry.view === 'line'));
+  const wide = entry.forceFull || (!compact && (fields >= 6 || entry.rows.length >= 6 || entry.view === 'line'));
   return { wide, height: compact ? 260 : wide ? 390 : 340 };
 }
 
-function Brand() {
+function Brand({ variant = 'rail' }: { variant?: 'rail' | 'gate' }) {
+  if (variant === 'gate') {
+    return (
+      <div className="brand brand-gate">
+        <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
+        <span className="brand-divider" aria-hidden="true" />
+        <span className="brand-product-gate">Customer360</span>
+      </div>
+    );
+  }
   return (
-    <div className="brand">
-      <span className="brand-mark" aria-hidden="true">
-        <LayoutGrid size={15} />
-      </span>
-      <span>Customer 360</span>
+    <div className="brand brand-rail">
+      <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark" />
+      <span className="brand-product">Customer360</span>
     </div>
   );
 }
@@ -1019,7 +1027,7 @@ export default function App() {
       <main className="gate">
         <div className="gate-shell reveal-card">
           <aside className="gate-aside">
-            <Brand />
+            <Brand variant="gate" />
             <div>
               <h1>Customer 360</h1>
               <p>Enter a verified CIF or account number to inspect live Oracle records and converse with your banking analyst.</p>
@@ -1306,19 +1314,26 @@ export default function App() {
         <div className="workspace-bar">
           <div className="workspace-bar-left">
             {(!navOpen || compact) && (
-              <button
-                type="button"
-                ref={navToggle}
-                className="icon-button quiet"
-                aria-expanded={navOpen}
-                aria-label="Show dashboards"
-                onClick={() => {
-                  if (compact) setChatOpen(false);
-                  setNavOpen(true);
-                }}
-              >
-                <PanelLeft size={16} aria-hidden="true" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  ref={navToggle}
+                  className="icon-button quiet"
+                  aria-expanded={navOpen}
+                  aria-label="Show dashboards"
+                  onClick={() => {
+                    if (compact) setChatOpen(false);
+                    setNavOpen(true);
+                  }}
+                >
+                  <PanelLeft size={16} aria-hidden="true" />
+                </button>
+                <span className="topbar-brand">
+                  <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark compact-wordmark" />
+                  <span className="brand-divider" aria-hidden="true" />
+                  <span className="brand-product-inline">Customer360</span>
+                </span>
+              </>
             )}
             <h1>{dashboard.tabLabel}</h1>
             <span className="scope-badge">{activeScopeLabel || dashboard.scopeLabel}</span>

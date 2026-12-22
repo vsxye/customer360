@@ -55,9 +55,9 @@ services:
     container_name: banking-flask-langgraph
     env_file:
       - .env.example
-      - path: backend/.env
-        required: false
       - path: .env
+        required: false
+      - path: backend/.env
         required: false
     environment:
       POSTGRES_URL: postgresql+psycopg://${POSTGRES_USER:-banking}:${POSTGRES_PASSWORD:-banking}@postgres:5432/${POSTGRES_DB:-banking_ai}

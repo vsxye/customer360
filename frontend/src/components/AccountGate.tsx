@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react';
-import { ArrowRight, LayoutGrid } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import rumangoWordmark from '../assets/rumango-wordmark.png';
 import { CustomerAccount, DashboardId, DashboardMeta } from '../types/dashboard';
 import { LegalDocType } from './LegalModal';
 
@@ -76,12 +77,10 @@ export function AccountGate({
     <div className="gate-backdrop">
       <div className="gate-card animate-in" role="main" aria-labelledby="gate-heading">
         <aside className="gate-brand">
-          <div className="brand-logo">
-            <div className="logo-mark" aria-hidden="true"><LayoutGrid size={21} /></div>
-            <div>
-              <div className="brand-name">Customer 360</div>
-              <div className="brand-sub">Banking Intelligence</div>
-            </div>
+          <div className="brand-logo brand-gate">
+            <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
+            <span className="brand-divider" aria-hidden="true" />
+            <span className="brand-product-gate">Customer360</span>
           </div>
 
           <h1 id="gate-heading" className="gate-headline">Customer 360 &amp; Executive Suite</h1>

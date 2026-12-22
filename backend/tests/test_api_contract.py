@@ -342,6 +342,20 @@ def test_offer_and_growth_questions_open_approved_evidence():
         "cif": "0000100", "dashboard_id": "marketing", "prompt": "How can AI help us grow the bank?",
     }).get_json()
     assert {"mkt-customer-growth", "mkt-deposit-growth", "mkt-retail-status"} <= set(growth["widget_ids"])
+    cross_advice = client.post("/api/assistant/demo", json={
+        "cif": "0000100", "prompt": "What can we cross sell this customer?",
+    }).get_json()
+    assert {"c360-month-end", "c360-profile", "c360-products", "c360-delinquency"} <= set(cross_advice["widget_ids"])
+    combo1 = client.post("/api/assistant/demo", json={
+        "cif": "0000100",
+        "prompt": "In the handover workspace, help me check deposit history and how much revenue and cross sell for our portfolio review.",
+    }).get_json()
+    assert set(combo1["widget_ids"]) == {"c360-month-end", "c360-revenue", "c360-products"}
+    combo2 = client.post("/api/assistant/demo", json={
+        "cif": "0000100",
+        "prompt": "In the handover workspace, load cross sell along with international transfers as of 2022-04-28 for my desk review.",
+    }).get_json()
+    assert set(combo2["widget_ids"]) == {"c360-products", "c360-cross-border"}
 
 
 def test_typos_and_reordered_gradient_keep_the_requested_metric():

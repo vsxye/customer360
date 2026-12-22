@@ -114,18 +114,61 @@ function Get-FrontendPort([int]$ConfiguredPort) {
     throw "Configured workbench ports are in use ($($candidates -join ', ')). Free a port and run setup again."
 }
 
-function Set-OracleCredentials($Config) {
-    if ($SkipPrompt -or ($Config.ORACLE_USER -and $Config.ORACLE_PASSWORD -and $Config.ORACLE_DSN)) { return }
-    $user = Read-Host 'Oracle read-only username (press Enter for demo mode)'
-    if (-not $user) { return }
+function Normalize-OracleDsn([string]$Raw) {
+    $val = $Raw.Trim().Trim("'").Trim('"')
+    $val = $val -replace '^(?i)jdbc:oracle:thin:@//', ''
+    $val = $val -replace '^(?i)jdbc:oracle:thin:@', ''
+    $val = $val -replace '^//', ''
+    return $val.Trim()
+}
+
+function Format-EnvValue([string]$Value) {
+    if ($Value -match '[\s\$#"'']') {
+        return "'" + $Value.Replace("'", "\'") + "'"
+    }
+    return $Value
+}
+
+function Test-OracleTcp([string]$Dsn) {
+    $clean = Normalize-OracleDsn $Dsn
+    if ($clean -match '^([^:/\s]+):(\d+)') {
+        $oracleHost = $Matches[1]
+        $oraclePort = [int]$Matches[2]
+        $client = New-Object System.Net.Sockets.TcpClient
+        try {
+            $iar = $client.BeginConnect($oracleHost, $oraclePort, $null, $null)
+            $ok = $iar.AsyncWaitHandle.WaitOne(3000, $false)
+            if ($ok -and $client.Connected) {
+                $client.EndConnect($iar)
+                return @{ Ok = $true; Target = "${oracleHost}:${oraclePort}" }
+            }
+            return @{ Ok = $false; Target = "${oracleHost}:${oraclePort}" }
+        } catch {
+            return @{ Ok = $false; Target = "${oracleHost}:${oraclePort}" }
+        } finally {
+            $client.Close()
+        }
+    }
+    return @{ Ok = $false; Target = '(unparsed DSN)' }
+}
+
+function Set-OracleCredentials($Config, [switch]$Force) {
+    if ($SkipPrompt) { return $false }
+    if (-not $Force -and $Config.ORACLE_USER -and $Config.ORACLE_PASSWORD -and $Config.ORACLE_DSN) { return $false }
+    $user = (Read-Host 'Oracle read-only username (press Enter for demo mode)').Trim()
+    if (-not $user) { return $false }
     $secret = Read-Host 'Oracle password' -AsSecureString
     if (-not $secret.Length) { throw 'Enter an Oracle password to configure live reporting.' }
-    $dsn = Read-Host 'Oracle DSN from DBeaver (host:port/service_name, Enter keeps the current DSN)'
-    if (-not $dsn) { $dsn = $Config.ORACLE_DSN }
+    $existingDsn = Normalize-OracleDsn ([string]$Config.ORACLE_DSN)
+    $promptDsn = if ($existingDsn) { "Oracle DSN [$existingDsn] (host:port/service_name or DBeaver JDBC URL)" } else { 'Oracle DSN from DBeaver (host:port/service_name or JDBC URL)' }
+    $dsnRaw = Read-Host $promptDsn
+    $dsn = Normalize-OracleDsn $(if ($dsnRaw) { $dsnRaw } else { $existingDsn })
     if (-not $dsn) { throw 'Enter the Oracle DSN from DBeaver to configure live reporting.' }
 
-    # The root environment file overrides backend/.env in Compose.
-    $path = if (Test-Path -LiteralPath $rootEnv) { $rootEnv } else { $backendEnv }
+    # Always write Oracle credentials to backend/.env (highest priority in Compose).
+    if (-not (Test-Path -LiteralPath $backendEnv) -and (Test-Path -LiteralPath '.env.example')) {
+        Copy-Item -LiteralPath '.env.example' -Destination $backendEnv
+    }
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
     try {
         $settings = [ordered]@{
@@ -133,15 +176,22 @@ function Set-OracleCredentials($Config) {
             ORACLE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
             ORACLE_DSN = $dsn
         }
-        $lines = @(Get-Content -LiteralPath $path -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
+        $lines = @(Get-Content -LiteralPath $backendEnv -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
         foreach ($key in $settings.Keys) {
-            $lines += "$key='" + $settings[$key].Replace("'", "\'") + "'"
+            $lines += "$key=$(Format-EnvValue $settings[$key])"
         }
-        [System.IO.File]::WriteAllLines($path, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllLines($backendEnv, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
     } finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
     }
-    Write-Host 'Oracle configuration saved locally.'
+    if (Test-Path -LiteralPath $rootEnv) {
+        $stale = @(Get-Content -LiteralPath $rootEnv -Encoding UTF8 | Where-Object { $_ -match '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
+        if ($stale.Count -gt 0) {
+            Write-Host "[WARN] Root .env also contains ORACLE_* keys. backend\.env now takes precedence in Compose; consider removing ORACLE_* from root .env."
+        }
+    }
+    Write-Host "Oracle configuration saved locally to $backendEnv"
+    return $true
 }
 
 function Initialize-Models($Config) {
@@ -217,8 +267,22 @@ try {
         [System.IO.File]::WriteAllLines($backendEnv, [string[]]$template, (New-Object System.Text.UTF8Encoding($false)))
     }
     $config = Get-ComposeConfig
-    Set-OracleCredentials $config.services.backend.environment
+    [void](Set-OracleCredentials $config.services.backend.environment)
     $config = Get-ComposeConfig
+    if ($config.services.backend.environment.ORACLE_DSN) {
+        $tcp = Test-OracleTcp ([string]$config.services.backend.environment.ORACLE_DSN)
+        if ($tcp.Ok) {
+            Write-Host "[OK] Oracle TCP reachable: $($tcp.Target)"
+        } else {
+            Write-Host "[WARN] Oracle TCP not reachable right now: $($tcp.Target) (check VPN or network access)."
+        }
+    }
+
+    $existingBackendDir = (& docker inspect banking-flask-langgraph --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' 2>$null | Out-String).Trim()
+    if ($existingBackendDir -and ($existingBackendDir.TrimEnd('\') -ine $PSScriptRoot.TrimEnd('\'))) {
+        Write-Host "[WARN] Running backend container came from another folder: $existingBackendDir"
+        Write-Host "       Recreating from $PSScriptRoot so this folder's backend\.env is used."
+    }
 
     $existingRealm = & docker compose ps --all --quiet keycloak
     if ($existingRealm) {
@@ -249,9 +313,12 @@ try {
     Invoke-Compose build @buildOptions @services
     Invoke-Compose up -d --no-deps --wait --wait-timeout 90 backend
     Invoke-Compose exec -T backend uv run --no-sync alembic upgrade head
-    $seedOptions = @()
-    if ($Update) { $seedOptions = @('--force') }
-    Invoke-Compose exec -T backend uv run --no-sync python -m app.db.seed_catalog @seedOptions
+    $seedOptions = @('--force')
+    try {
+        Invoke-Compose exec -T backend uv run --no-sync python -m app.db.seed_catalog @seedOptions
+    } catch {
+        Write-Host '[WARN] Catalog seed skipped (check that Ollama is running with bge-m3:latest for semantic fallback).'
+    }
 
     if ($Local) {
         $appUrl = 'http://localhost:5173'
@@ -277,14 +344,36 @@ try {
     if ($health.status -ne 'ok' -or $health.services.postgres -notlike 'connected*' -or $health.services.redis -ne 'connected') {
         throw 'The workbench API did not confirm that Postgres and Redis are connected.'
     }
-    $null = Wait-For 'Qwen and BGE-M3' {
-        $status = Invoke-RestMethod "$appUrl/api/health/model" -TimeoutSec 16
-        $status.llm -like 'online*' -and $status.embedding -like 'online*'
-    } 40
+    try {
+        $null = Wait-For 'Qwen and BGE-M3' {
+            $status = Invoke-RestMethod "$appUrl/api/health/model" -TimeoutSec 16
+            $status.llm -like 'online*' -and $status.embedding -like 'online*'
+        } 40
+    } catch {
+        Write-Host '[WARN] Model check timed out; fast direct Oracle answers and deterministic concept Q&A still work.'
+    }
     if ($health.services.oracle -eq 'not configured') {
         Write-Host 'Demo mode is available. Approved Oracle credentials enable live reports.'
     } elseif ($health.services.oracle -notlike 'connected*') {
-        throw 'Oracle is configured but the connection check failed. Check the Oracle credentials, DSN, and network or VPN connection.'
+        Write-Host "[WARN] Oracle status: $($health.services.oracle)"
+        if ($health.services.oracle -match 'ORA-01017') {
+            Write-Host "       ORACLE_USER or ORACLE_PASSWORD in $backendEnv was rejected by Oracle."
+        } elseif ($health.services.oracle -match 'ORA-12514|ORA-12541|DPY-6005') {
+            Write-Host '       Check ORACLE_DSN (host:port/service_name) and VPN/network access.'
+        }
+        if (-not $SkipPrompt) {
+            $retry = Read-Host 'Update Oracle credentials in backend\.env and reconnect now? [y/N]'
+            if ($retry -match '^(y|yes)$') {
+                if (Set-OracleCredentials $config.services.backend.environment -Force) {
+                    Invoke-Compose up -d --no-deps --force-recreate --wait --wait-timeout 90 backend
+                    $health = Wait-For 'Workbench API' { Invoke-RestMethod "$appUrl/api/health" -TimeoutSec 10 }
+                    Write-Host "Updated Oracle status: $($health.services.oracle)"
+                }
+            }
+        }
+        if ($health.services.oracle -notlike 'connected*') {
+            Write-Host '[WARN] Launching in Demo-capable mode. Fix Oracle credentials/VPN and re-run setup_and_run.bat.'
+        }
     } else {
         Write-Host 'Live Oracle connection verified.'
     }

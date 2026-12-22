@@ -14,8 +14,25 @@ _pool: oracledb.ConnectionPool | None = None
 _pool_lock = Lock()
 
 
+def _clean_credential(raw: str) -> str:
+    val = (raw or "").strip()
+    if len(val) >= 2 and val[0] == val[-1] and val[0] in {"'", '"'}:
+        val = val[1:-1]
+    return val
+
+
+def _clean_dsn(raw: str) -> str:
+    val = _clean_credential(raw)
+    lower = val.lower()
+    for prefix in ("jdbc:oracle:thin:@//", "jdbc:oracle:thin:@", "//"):
+        if lower.startswith(prefix):
+            val = val[len(prefix):]
+            break
+    return val.strip()
+
+
 def is_oracle_configured() -> bool:
-    return bool(settings.oracle_user and settings.oracle_password and settings.oracle_dsn)
+    return bool(_clean_credential(settings.oracle_user) and _clean_credential(settings.oracle_password) and _clean_dsn(settings.oracle_dsn))
 
 
 def get_thin_pool() -> oracledb.ConnectionPool:
@@ -26,9 +43,9 @@ def get_thin_pool() -> oracledb.ConnectionPool:
     with _pool_lock:
         if _pool is None:
             _pool = oracledb.create_pool(
-                user=settings.oracle_user,
-                password=settings.oracle_password,
-                dsn=settings.oracle_dsn,
+                user=_clean_credential(settings.oracle_user),
+                password=_clean_credential(settings.oracle_password),
+                dsn=_clean_dsn(settings.oracle_dsn),
                 min=2,
                 max=10,
                 increment=2,
@@ -60,7 +77,11 @@ def check_oracle() -> str:
                 cur.fetchone()
         return "connected (python-oracledb thin mode)"
     except Exception as exc:
-        return f"unreachable ({type(exc).__name__}; safe fallback active)"
+        import re
+        msg = str(exc)
+        code = re.search(r"\b(?:ORA|DPY)-\d{4,5}\b", msg)
+        hint = f"{type(exc).__name__} {code.group(0)}" if code else type(exc).__name__
+        return f"unreachable ({hint}; safe fallback active)"
 
 
 def execute_readonly_query(

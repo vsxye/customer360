@@ -7,7 +7,11 @@ from collections import defaultdict
 from math import isfinite
 
 OFFER_REQUEST = re.compile(
-    r"\b(?:offers?|cross[ -]?sell\w*|upsell\w*|suitable products?|what products? (?:could|should|can))\b", re.I,
+    r"\b(?:offers?|upsell\w*|suitable products?|what products? (?:could|should|can)|"
+    r"(?:can|could|should|might)\s+we\s+(?:offer|cross[ -]?sell)\b|"
+    r"(?:suggest|recommend|propose|identify|pitch)\b[^.?!,;]{0,24}\bcross[ -]?sell\w*|"
+    r"cross[ -]?sell\s+(?:opportunit\w*|ideas?|offers?|recommend\w*|strateg\w*|plan|candidate\w*|review))\b",
+    re.I,
 )
 GROWTH_REQUEST = re.compile(
     r"\b(?:growth|grow(?:ing)?|retention|reactivation|acquisition)\b", re.I,
