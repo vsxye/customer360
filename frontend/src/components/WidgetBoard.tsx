@@ -34,6 +34,7 @@ function canScroll(target: EventTarget | null, dx: number, dy: number) {
 function packBentoColumns(
   accountHeight: number,
   profileHeight: number,
+  hasAccount: boolean,
   hasProfile: boolean,
   tiles: BoardTile[],
   sizes: Record<string, Size>,
@@ -49,14 +50,15 @@ function packBentoColumns(
     width: tile.wide && columns > 1 ? 2 * colWidth + GAP : colWidth,
     height: tile.height <= 265 ? 250 : index % 3 === 0 || tile.wide ? 435 : 340,
   });
-  const accountSize = sizes[ACCOUNT_ID] ?? { width: colWidth, height: accountHeight };
-  const sideBySide = usable >= 820 && accountSize.width + GAP + 500 <= usable;
+  const defaultAccountW = usable >= 820 ? colWidth : usable;
+  const accountSize = sizes[ACCOUNT_ID] ?? { width: defaultAccountW, height: accountHeight };
+  const sideBySide = hasAccount && usable >= 820 && accountSize.width + GAP + 500 <= usable;
   const profileX = sideBySide ? MARGIN + accountSize.width + GAP : MARGIN;
   const profileSize = sizes[PROFILE_ID] ?? { width: usable - (profileX - MARGIN), height: profileHeight };
   const pin = (id: string, size: Size) => {
     if (positions[id]) pinned.set(id, { ...size, ...positions[id] });
   };
-  pin(ACCOUNT_ID, accountSize);
+  if (hasAccount) pin(ACCOUNT_ID, accountSize);
   if (hasProfile) pin(PROFILE_ID, profileSize);
   tiles.forEach((tile, index) => pin(tile.id, tileSizes[index]));
 
@@ -79,9 +81,11 @@ function packBentoColumns(
     return best!;
   };
 
-  const accountBox = place(ACCOUNT_ID, accountSize, [MARGIN]);
+  const accountBox = hasAccount
+    ? place(ACCOUNT_ID, accountSize, [MARGIN])
+    : { ...accountSize, x: MARGIN, y: MARGIN_TOP };
   const profileBox = hasProfile ? place(PROFILE_ID, profileSize, [profileX],
-    sideBySide ? MARGIN_TOP : accountBox.y + accountBox.height + GAP) : null;
+    sideBySide || !hasAccount ? MARGIN_TOP : accountBox.y + accountBox.height + GAP) : null;
   const tileBoxes = tiles.map((tile, index) => {
     const size = tileSizes[index];
     const possibleXs = colXs.filter(x => x + size.width <= MARGIN + usable);
@@ -128,8 +132,8 @@ export function WidgetBoard({
   const cardNodes = useRef(new Map<string, HTMLDivElement>());
 
   const { accountBox, profileBox, tileBoxes } = useMemo(
-    () => packBentoColumns(accountHeight, profileHeight, Boolean(profileCard), tiles, sizes, positions, viewportWidth || 1280),
-    [accountHeight, profileHeight, profileCard, tiles, sizes, positions, viewportWidth],
+    () => packBentoColumns(accountHeight, profileHeight, Boolean(account), Boolean(profileCard), tiles, sizes, positions, viewportWidth || 1280),
+    [accountHeight, profileHeight, account, profileCard, tiles, sizes, positions, viewportWidth],
   );
 
   useEffect(() => {

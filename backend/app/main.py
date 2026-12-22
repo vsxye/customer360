@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import date, timedelta
+from datetime import date
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -26,6 +26,7 @@ from app.services.conversation_service import (
 )
 from app.services.customer_repository import parse_iso_date
 from app.services.custom_widgets import customize_datasets, needs_full_ranking, requests_custom_view
+from app.services.date_conditions import filter_datasets_by_date_condition, parse_date_condition
 from app.services.oracle_intelligence import schema_summary
 from app.services.oracle_service import check_oracle, execute_approved_query, is_oracle_configured
 from app.services.redis_cache import check_redis
@@ -255,6 +256,54 @@ def create_app() -> Flask:
             ],
         })
 
+    @app.get("/api/dashboards/<dashboard_id>/overview")
+    @require_auth()
+    def dashboard_overview(dashboard_id: str):
+        ids = DASHBOARD_ALL_WIDGETS.get(dashboard_id)
+        if ids is None:
+            return jsonify({"message": "Unknown dashboard."}), 404
+        try:
+            as_of_date = parse_iso_date(request.args.get("as_of_date")).isoformat()
+        except ValueError:
+            return jsonify({"message": "Use an as-of date in YYYY-MM-DD format."}), 400
+        if request.args.get("demo", "").lower() in {"1", "true", "yes"}:
+            response = jsonify({
+                "dashboard_id": dashboard_id,
+                "as_of_date": as_of_date,
+                "source": "demo",
+                "datasets": {},
+            })
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        catalog = metric_catalog()
+        allowed = [wid for wid in ids if can_access_report(catalog[wid]["scope"])]
+        if not allowed:
+            return jsonify({"message": "Your role does not have access to this dashboard."}), 403
+        cif = "bank"
+        if dashboard_id == "customer-360":
+            requested_cif = request.args.get("cif", "").strip()
+            if not re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9-]{1,64}", requested_cif):
+                return jsonify({"message": "Enter a valid customer number."}), 400
+            if not can_access_customer(requested_cif):
+                return jsonify({"message": "No customer matched that identifier."}), 404
+            cif = requested_cif
+        elif dashboard_id == "rm":
+            requested_cif = request.args.get("cif", "").strip()
+            if requested_cif and re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9-]{1,64}", requested_cif) and can_access_customer(requested_cif):
+                cif = requested_cif
+            else:
+                allowed = [wid for wid in allowed if wid == "rm-all-performance"]
+        datasets = metric_results(allowed, cif, as_of_date, demo=False)
+        ready = any(data.get("source") == "oracle-thin" for data in datasets.values())
+        response = jsonify({
+            "dashboard_id": dashboard_id,
+            "as_of_date": as_of_date,
+            "source": "oracle-thin" if ready else "unavailable",
+            "datasets": datasets,
+        })
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.post("/api/assistant/query")
     @require_auth()
     def assistant_query():
@@ -274,25 +323,15 @@ def create_app() -> Flask:
             return jsonify({"message": "Enter a valid customer number."}), 400
         if not (demo_mode or body.demo) and not can_access_customer(body.cif):
             return jsonify({"message": "No customer matched that identifier."}), 404
-        reporting_date = body.as_of_date
-        start_date = None
-        dates = re.findall(r"\b\d{4}-\d{2}-\d{2}\b", body.prompt)
-        if dates:
-            try:
-                reporting_date = date.fromisoformat(dates[-1])
-                if len(dates) == 2 and re.search(r"\b(from|between)\b", body.prompt, re.I):
-                    start_date = date.fromisoformat(dates[0])
-                    if not 0 <= (reporting_date - start_date).days <= 730:
-                        return jsonify({"message": "Choose an ordered reporting range of up to two years."}), 400
-            except ValueError:
-                return jsonify({"message": "That reporting date is invalid. Use YYYY-MM-DD."}), 400
-        elif body.previous_metric_ids and re.search(r"\b(previous|last) month\b", body.prompt, re.I):
-            if reporting_date.year > 1:
-                reporting_date = reporting_date.replace(day=1) - timedelta(days=1)
-        else:
-            year = re.search(r"\b(?:in|for|during|calendar year)\s+(20\d{2})\b", body.prompt, re.I)
-            if year:
-                reporting_date = date(int(year.group(1)), 12, 31)
+        date_cond = parse_date_condition(
+            body.prompt,
+            body.as_of_date,
+            has_previous=bool(body.previous_metric_ids),
+        )
+        if date_cond.error:
+            return jsonify({"message": date_cond.error}), 400
+        reporting_date = date_cond.as_of_date
+        start_date = date_cond.start_date
         ui_actions: list[dict] = []
         custom_widgets: list[dict] = []
         mode = "analytics"
@@ -351,6 +390,14 @@ def create_app() -> Flask:
             demo=demo_mode or body.demo, start_date=start_date,
             expanded_rankings=needs_full_ranking(body.prompt),
         )
+        before_msgs = {wid: data.get("message") for wid, data in datasets.items()}
+        datasets = filter_datasets_by_date_condition(datasets, date_cond)
+        date_notes = [
+            data["message"]
+            for wid, data in datasets.items()
+            if data.get("message") and data.get("message") != before_msgs.get(wid)
+            and str(data["message"]).startswith("Filtered ")
+        ]
 
         custom_widgets, filter_notes = customize_datasets(body.prompt, datasets)
         strict_custom = bool(
@@ -446,8 +493,8 @@ def create_app() -> Flask:
                 detail="Open-ended Qwen banking answer" if narrated else "Fallback guidance",
             ))
 
-        if filter_notes or scope_notes:
-            summary += " " + " ".join([*scope_notes, *filter_notes])
+        if filter_notes or scope_notes or date_notes:
+            summary += " " + " ".join([*scope_notes, *date_notes, *filter_notes])
 
         # Record the operation without saving free-form text or client-provided demo traffic.
         try:

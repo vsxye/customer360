@@ -22,6 +22,12 @@ import {
 import rumangoWordmark from './assets/rumango-wordmark.png';
 import { CustomerCard, type Customer } from './components/CustomerCard';
 import { CustomerProfilePanel } from './components/CustomerProfilePanel';
+import {
+  DEFAULT_SCORECARD_FILTERS,
+  DashboardContextCard,
+  DashboardScorecard,
+  type ScorecardFilters,
+} from './components/DashboardScorecards';
 import { LegalModal, type LegalDocType } from './components/LegalModal';
 import { WidgetBoard, type Pos, type Size } from './components/WidgetBoard';
 import { DASHBOARD_LIST, SAMPLE_CUSTOMERS, getWidgetTemplates } from './data/mockBankingData';
@@ -729,6 +735,11 @@ export default function App() {
   const [piiMasked, setPiiMasked] = useState(true);
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [overviewCache, setOverviewCache] = useState<
+    Record<string, { datasets: Record<string, Dataset>; loading: boolean; error: string }>
+  >({});
+  const [overviewNonce, setOverviewNonce] = useState(0);
+  const [scFilters, setScFilters] = useState<ScorecardFilters>(DEFAULT_SCORECARD_FILTERS);
 
   const question = useRef<HTMLTextAreaElement>(null);
   const dock = useRef<HTMLButtonElement>(null);
@@ -777,6 +788,51 @@ export default function App() {
       .catch(() => {});
     return () => controller.abort();
   }, [dashboardId]);
+
+  const overviewKey = customer ? `${dashboardId}:${customer.date}` : '';
+  const activeOverview = overviewKey ? overviewCache[overviewKey] : undefined;
+
+  useEffect(() => {
+    if (!customer || !canvasActive || dashboardId === 'customer-360' || customer.demo) return;
+    const key = `${dashboardId}:${customer.date}`;
+    const existing = overviewCache[key];
+    if (existing && (existing.loading || (!existing.error && Object.keys(existing.datasets).length > 0))) return;
+    const controller = new AbortController();
+    setOverviewCache(current => ({
+      ...current,
+      [key]: { datasets: current[key]?.datasets ?? {}, loading: true, error: '' },
+    }));
+    const query = new URLSearchParams({ as_of_date: customer.date });
+    if (dashboardId === 'rm' && customer.cif) query.set('cif', customer.cif);
+    void fetchJson<{ datasets: Record<string, Dataset>; source: string }>(
+      `/dashboards/${dashboardId}/overview?${query.toString()}`,
+      { signal: controller.signal },
+    )
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setOverviewCache(current => ({
+          ...current,
+          [key]: {
+            datasets: data.datasets ?? {},
+            loading: false,
+            error: data.source === 'unavailable' ? 'Live Oracle snapshot is currently unavailable.' : '',
+          },
+        }));
+      })
+      .catch(err => {
+        if (controller.signal.aborted) return;
+        setOverviewCache(current => ({
+          ...current,
+          [key]: {
+            datasets: {},
+            loading: false,
+            error: err instanceof Error ? err.message : 'Could not load dashboard overview.',
+          },
+        }));
+      });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customer, canvasActive, dashboardId, overviewNonce]);
 
   useEffect(() => {
     const query = window.matchMedia(compactViewport);
@@ -1752,20 +1808,45 @@ export default function App() {
           </section>
         ) : (
           <WidgetBoard
-            key={customer.cif + customer.demo}
+            key={dashboardId + ':' + customer.cif + ':' + customer.demo}
             sizes={sizes}
             positions={positions}
             account={
-              <CustomerCard
-                key={customer.cif + customer.date}
-                customer={customer}
-                date={date}
-                masked={piiMasked}
-                onToggleMask={() => setPiiMasked(v => !v)}
-                onDateChange={setDate}
-                onDateApply={changeDate}
-                onSwitch={switchCustomer}
-              />
+              dashboardId === 'customer-360' ? (
+                <CustomerCard
+                  key={customer.cif + customer.date}
+                  customer={customer}
+                  date={date}
+                  masked={piiMasked}
+                  onToggleMask={() => setPiiMasked(v => !v)}
+                  onDateChange={setDate}
+                  onDateApply={changeDate}
+                  onSwitch={switchCustomer}
+                />
+              ) : (
+                <DashboardContextCard
+                  key={'ctx-' + dashboardId + '-' + customer.date}
+                  dashboardId={dashboardId}
+                  datasets={activeOverview?.datasets ?? {}}
+                  asOfDate={customer.date}
+                  date={date}
+                  loading={Boolean(activeOverview?.loading)}
+                  demo={customer.demo}
+                  filters={scFilters}
+                  onFiltersChange={patch => setScFilters(cur => ({ ...cur, ...patch }))}
+                  onDateChange={setDate}
+                  onApply={changeDate}
+                  onRefresh={() => {
+                    if (!overviewKey) return;
+                    setOverviewCache(current => {
+                      const next = { ...current };
+                      delete next[overviewKey];
+                      return next;
+                    });
+                    setOverviewNonce(n => n + 1);
+                  }}
+                />
+              )
             }
             profileCard={
               dashboardId === 'customer-360' ? (
@@ -1774,7 +1855,19 @@ export default function App() {
                   customer={customer}
                   masked={piiMasked}
                 />
-              ) : undefined
+              ) : (
+                <DashboardScorecard
+                  key={dashboardId + '-' + customer.date}
+                  dashboardId={dashboardId}
+                  datasets={activeOverview?.datasets ?? {}}
+                  asOfDate={customer.date}
+                  loading={Boolean(activeOverview?.loading)}
+                  error={activeOverview?.error ?? ''}
+                  demo={customer.demo}
+                  filters={scFilters}
+                  onFiltersChange={patch => setScFilters(cur => ({ ...cur, ...patch }))}
+                />
+              )
             }
             tiles={tiles}
             reveal={reveal}

@@ -700,3 +700,71 @@ def test_natural_gradient_word_orders_hyphens_targets_and_spread():
 
     g8, _, _ = parse_ui_actions("make it sunset")
     assert g8[0]["type"] == "set_gradient" and len(g8[0]["palette"]) == 4
+
+
+def test_date_condition_parsing_and_row_filtering():
+    from datetime import date
+    from app.services.date_conditions import filter_datasets_by_date_condition, parse_date_condition
+
+    fb = date(2025, 12, 31)
+    assert parse_date_condition("Show revenue on 31/12/2025", fb).as_of_date == date(2025, 12, 31)
+    assert parse_date_condition("Show revenue on 31/12/2025", fb).op == "on"
+    assert parse_date_condition("Show CFO profit in Q4 2025", fb).low == date(2025, 10, 1)
+    assert parse_date_condition("Show CFO profit in Q4 2025", fb).high == date(2025, 12, 31)
+    assert parse_date_condition("Show loans for Dec 2025", fb).start_date == date(2025, 12, 1)
+    assert parse_date_condition("Show loans between 2025-01-01 and 2025-06-30", fb).op == "between"
+    assert parse_date_condition("Show loans after 2025-06-01", fb).op == "after"
+    assert parse_date_condition("Show loans before 2025-06-30", fb).op == "before"
+    assert parse_date_condition("Show deposits last 30 days", fb).start_date == date(2025, 12, 1)
+    assert parse_date_condition("Show loans YTD", fb).start_date == date(2025, 1, 1)
+    assert parse_date_condition("Show loans in 2024", fb).as_of_date == date(2024, 12, 31)
+    assert parse_date_condition("Show loans as of 2025-13-45", fb).error is not None
+    assert parse_date_condition("Show loans between 2025-06-30 and 2025-01-01", fb).error is not None
+
+    cond = parse_date_condition("Show active loans after 2025-06-01", fb)
+    datasets = {
+        "hob-active-loans": {
+            "title": "Active Loans",
+            "source": "oracle-thin",
+            "rows": [
+                {"month_start": "2025-03-01", "amount_paid": 10},
+                {"month_start": "2025-07-01", "amount_paid": 20},
+                {"month_start": "2025-12-01", "amount_paid": 30},
+            ],
+        },
+        "agb-top-inflow": {
+            "title": "Top Inflow",
+            "source": "oracle-thin",
+            "rows": [{"branch_code": "001", "credit_inflow_lcy": 100}],
+        },
+    }
+    filtered = filter_datasets_by_date_condition(datasets, cond)
+    assert len(filtered["hob-active-loans"]["rows"]) == 2
+    assert "Filtered month start" in (filtered["hob-active-loans"]["message"] or "")
+    assert len(filtered["agb-top-inflow"]["rows"]) == 1
+
+
+def test_dashboard_overview_endpoint(monkeypatch):
+    from app import main
+
+    monkeypatch.setattr(settings, "auth_enabled", True)
+    client = create_app().test_client()
+    assert client.get("/api/dashboards/ceo/overview").status_code == 401
+
+    monkeypatch.setattr(settings, "auth_enabled", False)
+    client = create_app().test_client()
+    assert client.get("/api/dashboards/nope/overview").status_code == 404
+    assert client.get("/api/dashboards/ceo/overview?as_of_date=bad-date").status_code == 400
+    demo = client.get("/api/dashboards/ceo/overview?demo=true&as_of_date=2025-12-31")
+    assert demo.status_code == 200 and demo.get_json()["datasets"] == {}
+
+    def fake_metrics(ids, cif, as_of, **kwargs):
+        return {wid: {"title": wid, "source": "oracle-thin", "as_of_date": as_of, "rows": []} for wid in ids}
+
+    monkeypatch.setattr(main, "metric_results", fake_metrics)
+    rm = client.get("/api/dashboards/rm/overview?as_of_date=2025-12-31")
+    assert rm.status_code == 200 and list(rm.get_json()["datasets"].keys()) == ["rm-all-performance"]
+    hob = client.get("/api/dashboards/head-of-business/overview?as_of_date=2025-12-31")
+    assert hob.status_code == 200 and set(hob.get_json()["datasets"].keys()) == {
+        "hob-revenue-kpis", "hob-deposit-trend", "hob-active-loans",
+    }
