@@ -66,12 +66,6 @@ const GRADIENT_PRESETS_UI: { id: string; label: string; stops: string[] }[] = [
   { id: 'ice', label: 'Ice', stops: ['#1e3a8a', '#0284c7', '#38bdf8', '#e0f2fe'] },
   { id: 'twilight', label: 'Twilight', stops: ['#0f172a', '#312e81', '#6d28d9', '#db2777'] },
 ];
-const SCOPE_LABELS: Record<string, string> = {
-  customer: 'Customer',
-  'relationship-manager': 'RM Portfolio',
-  bank: 'Bank-wide',
-};
-
 const QUICK_COLORS = [
   { label: 'Mono', value: '' },
   { label: 'Red', value: '#dc2626' },
@@ -214,7 +208,6 @@ function Result({
               aria-label={entry.gradient?.length ? `${entry.gradient.length}-color gradient` : `Custom color ${entry.colorOverride}`}
             />
           )}
-          {entry.scope && <span className="scope-badge">{SCOPE_LABELS[entry.scope] ?? humanize(entry.scope)}</span>}
           {entry.is_custom && <span className="source">Custom</span>}
           <span className={'source ' + (entry.source === 'oracle-thin' ? 'live' : '')}>
             {LABELS[entry.source]}
@@ -497,7 +490,6 @@ export default function App() {
   const [positions, setPositions] = useState<Record<string, Pos>>({});
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
   const [metrics, setMetrics] = useState<Metric[]>([]);
-  const [activeScopeLabel, setActiveScopeLabel] = useState('');
   const [chosenMetric, setChosenMetric] = useState('');
   const [filter, setFilter] = useState('');
   const [activity, setActivity] = useState<QueryResult['trace']>([]);
@@ -549,11 +541,9 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     setMetrics([]);
-    setActiveScopeLabel('');
     void fetchJson<{ metrics: Metric[]; scope_label?: string }>('/dashboards/' + dashboardId + '/metrics', { signal: controller.signal })
       .then(data => {
         setMetrics(data.metrics);
-        if (data.scope_label) setActiveScopeLabel(data.scope_label);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -1356,7 +1346,6 @@ export default function App() {
             <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark compact-wordmark topbar-wordmark" />
             <span className="brand-divider topbar-wordmark-sep" aria-hidden="true" />
             <h1>{dashboard.tabLabel}</h1>
-            <span className="scope-badge">{activeScopeLabel || dashboard.scopeLabel}</span>
           </div>
 
           <div className="slide-topbar-right">
