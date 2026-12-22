@@ -28,7 +28,11 @@ The updated Compose stack persists Keycloak in the `keycloak_data` volume. When 
 
 The launcher opens one workbench page at `http://localhost:3000`, or port `3001` if needed. It checks Docker, starts or installs Docker Desktop when needed, and builds the frontend and backend from the project lockfiles. It starts Postgres with pgvector, Redis and Keycloak, uses a running local Ollama or starts the Ollama container, and downloads missing configured models. It applies Alembic migrations and seeds the BGE-M3 report catalog before verifying the workbench through its API.
 
-Enter the approved read-only Oracle credentials and DBeaver DSN for live reports. Setup stores them in the local environment file. Press Enter at the username prompt to use demo mode on an unconfigured machine. First-time Docker Desktop installation may require Windows permissions, WSL setup or a restart. [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
+Enter the approved read-only Oracle credentials and DBeaver DSN for live reports. Setup stores them in the local environment file. Press Enter at the username prompt to use demo mode on an unconfigured machine.
+
+On first setup, Windows may ask for administrator approval to install or update WSL 2. Docker Desktop may also prompt for initial setup. If Windows requests a restart, restart and double-click the same launcher again. [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
+
+For a custom `FRONTEND_PORT`, register the matching localhost callback and web origin in the Keycloak client before signing in.
 
 Flags:
 ```powershell

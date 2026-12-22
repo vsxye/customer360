@@ -52,6 +52,24 @@ function Test-Docker {
     } catch { return $false }
 }
 
+function Initialize-Wsl {
+    $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+    if (-not (Test-Path -LiteralPath $wsl)) { throw 'WSL 2 is required. Install it through Windows and run setup again.' }
+    $version = ''
+    try { $version = ((& $wsl --version 2>$null) -join ' ').Replace([string][char]0, '') } catch {}
+    $platform = Get-CimInstance Win32_OptionalFeature -Filter "Name='VirtualMachinePlatform'" -ErrorAction SilentlyContinue
+    $arguments = if ($platform.InstallState -eq 2 -or $version -notmatch ':\s*(\d+\.\d+\.\d+(?:\.\d+)?)') {
+        @('--install', '--no-distribution', '--no-launch')
+    } elseif ([version]$Matches[1] -lt [version]'2.1.5') {
+        @('--update')
+    } else { return }
+
+    Write-Host 'Preparing WSL 2 for Docker Desktop. Approve the Windows administrator prompt to continue.'
+    $setup = Start-Process -FilePath $wsl -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+    if ($setup.ExitCode -in 1641, 3010) { throw 'Windows needs to restart to finish WSL 2 setup. Restart and open this launcher again.' }
+    if ($setup.ExitCode -ne 0) { throw "WSL 2 setup exited with code $($setup.ExitCode). Check Windows virtualization and WSL requirements." }
+}
+
 function Start-Docker {
     if (Test-Docker) { return }
     $locations = @(
@@ -59,6 +77,7 @@ function Start-Docker {
         (Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\Docker Desktop.exe')
     )
     $desktop = $locations | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($desktop -or -not (Get-Command docker -ErrorAction SilentlyContinue)) { Initialize-Wsl }
     if (-not $desktop -and -not (Get-Command docker -ErrorAction SilentlyContinue)) {
         Install-Tool 'Docker.DockerDesktop'
         $desktop = $locations | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
@@ -77,15 +96,21 @@ function Test-LocalNode {
         ([int](& node -p 'process.versions.node.split(".")[0]') -ge 22)
 }
 
-function Get-FrontendPort {
+function Get-FrontendPort([int]$ConfiguredPort) {
     try {
         $published = & docker compose port frontend 80 2>$null
-        if ($LASTEXITCODE -eq 0 -and $published -match ':(3000|3001)$') { return [int]$Matches[1] }
+        if ($LASTEXITCODE -eq 0 -and $published -match ':(\d+)$') {
+            $runningPort = [int]$Matches[1]
+            if ($runningPort -eq $ConfiguredPort -or ($ConfiguredPort -eq 3000 -and $runningPort -eq 3001)) {
+                return $runningPort
+            }
+        }
     } catch {}
-    foreach ($port in 3000, 3001) {
+    $candidates = if ($ConfiguredPort -eq 3000) { 3000, 3001 } else { $ConfiguredPort }
+    foreach ($port in $candidates) {
         if (-not (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) { return $port }
     }
-    throw 'Ports 3000 and 3001 are in use. Free one of the registered workbench ports and run setup again.'
+    throw "Configured workbench ports are in use ($($candidates -join ', ')). Free a port and run setup again."
 }
 
 function Set-OracleCredentials($Config) {
@@ -107,7 +132,7 @@ function Set-OracleCredentials($Config) {
             ORACLE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
             ORACLE_DSN = $dsn
         }
-        $lines = @(Get-Content -LiteralPath $path | Where-Object { $_ -notmatch '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
+        $lines = @(Get-Content -LiteralPath $path -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
         foreach ($key in $settings.Keys) {
             $lines += "$key='" + $settings[$key].Replace("'", "\'") + "'"
         }
@@ -124,27 +149,37 @@ function Initialize-Models($Config) {
     if (-not ($localLlm -or $localEmbed)) { return }
 
     $base = 'http://127.0.0.1:11434'
-    $managed = & docker compose ps --status running --quiet ollama
-    try { $tags = Invoke-RestMethod "$base/api/tags" -TimeoutSec 3 } catch { $tags = $null }
+    $managed = ($Config.LLM_BASE_URL -eq 'http://ollama:11434/v1' -or
+        $Config.EMBEDDING_BASE_URL -eq 'http://ollama:11434/api/embed' -or
+        [bool](& docker compose ps --status running --quiet ollama))
+    if (-not $managed) {
+        try { $tags = Invoke-RestMethod "$base/api/tags" -TimeoutSec 3 } catch { $managed = $true }
+    }
 
-    if (-not $tags -or $managed) {
+    if ($managed) {
         if ($Update) { Invoke-Compose pull ollama }
         Invoke-Compose up -d ollama
         if ($localLlm) { $env:LLM_BASE_URL = 'http://ollama:11434/v1' }
         if ($localEmbed) { $env:EMBEDDING_BASE_URL = 'http://ollama:11434/api/embed' }
-        $tags = Wait-For 'Ollama' { Invoke-RestMethod "$base/api/tags" -TimeoutSec 3 }
+        $list = Wait-For 'Container Ollama' {
+            $output = & docker compose exec -T ollama ollama list 2>$null
+            if ($LASTEXITCODE -eq 0) { $output }
+        }
+        $installed = @($list | Select-Object -Skip 1 | ForEach-Object { ($_ -split '\s+')[0] })
     } else {
-        if ($Config.LLM_BASE_URL -eq 'http://ollama:11434/v1') { $env:LLM_BASE_URL = 'http://host.docker.internal:11434/v1' }
-        if ($Config.EMBEDDING_BASE_URL -eq 'http://ollama:11434/api/embed') { $env:EMBEDDING_BASE_URL = 'http://host.docker.internal:11434/api/embed' }
+        $installed = @($tags.models | ForEach-Object { $_.name })
     }
     $required = @()
     if ($localLlm) { $required += $Config.LLM_MODEL, $Config.LLM_ANSWER_MODEL }
     if ($localEmbed) { $required += $Config.EMBEDDING_MODEL }
-    $installed = @($tags.models | ForEach-Object { $_.name })
     foreach ($model in ($required | Where-Object { $_ } | Select-Object -Unique)) {
         $tag = if ($model -match ':[^/]+$') { $model } else { $model + ':latest' }
         if ($tag -notin $installed) {
             Write-Host "Downloading Ollama model $tag..."
+            if ($managed) {
+                Invoke-Compose exec -T ollama ollama pull $tag
+                continue
+            }
             $body = @{ model = $tag; stream = $false } | ConvertTo-Json -Compress
             $pull = Invoke-RestMethod "$base/api/pull" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 3600
             if ($pull.status -ne 'success') { throw "Ollama did not install $tag." }
@@ -152,7 +187,11 @@ function Initialize-Models($Config) {
     }
 }
 
-$mutex = New-Object System.Threading.Mutex($false, 'Local\Customer360Setup')
+$mutexName = 'Local\Customer360Setup'
+if ($env:COMPOSE_PROJECT_NAME -cmatch '^[a-z0-9][a-z0-9_-]{0,62}$') {
+    $mutexName += '-' + $env:COMPOSE_PROJECT_NAME
+}
+$mutex = New-Object System.Threading.Mutex($false, $mutexName)
 $acquired = $false
 Push-Location $PSScriptRoot
 try {
@@ -200,7 +239,8 @@ try {
     Write-Host 'Building the workbench and preparing the report catalog...'
     $services = @('backend')
     if (-not $Local) {
-        $env:FRONTEND_PORT = [string](Get-FrontendPort)
+        $configuredPort = ($config.services.frontend.ports | Where-Object { $_.target -eq 80 } | Select-Object -First 1).published
+        $env:FRONTEND_PORT = [string](Get-FrontendPort $configuredPort)
         $services += 'frontend'
     }
     $buildOptions = @()
