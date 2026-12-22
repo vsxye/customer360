@@ -291,6 +291,7 @@ label { font-weight: 600; font-size: 0.8rem; }
 
 .assistant-toggle { border-color: var(--line-strong); color: var(--ink); }
 .assistant-toggle.active { background: var(--solid); color: var(--solid-ink); border-color: var(--solid); }
+.assistant-toggle.active:hover:not(:disabled) { background: color-mix(in srgb, var(--solid) 88%, var(--solid-ink)); }
 .assistant-pulse { width: 0.4rem; height: 0.4rem; border-radius: 50%; background: currentColor; animation: gentlePulse 1.1s ease-in-out infinite; }
 
 .request-status {
