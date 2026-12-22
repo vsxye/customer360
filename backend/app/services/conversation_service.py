@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import re
-from statistics import mean, median
+from math import isfinite
+from statistics import median
 from typing import Any
 
 from app.config import settings
+from app.services.decision_support import GROWTH_REQUEST, OFFER_REQUEST, offer_review
 from app.services.model_service import generate_with_qwen
 from app.services.banking_metrics import METRICS
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS
@@ -429,142 +431,129 @@ def _entity_label(row: dict[str, Any], label_key: str | None) -> str:
     return str(row[label_key]).split("T00:00:00")[0]
 
 
+def _measure_values(dataset: dict) -> tuple[str | None, str | None, list[tuple[dict, float]]]:
+    rows = dataset.get("rows", [])
+    measure, label = _pick_measure_and_label(rows, dataset)
+    if not measure:
+        return measure, label, []
+    return measure, label, [
+        (row, float(row[measure])) for row in rows
+        if type(row.get(measure)) in (float, int) and isfinite(row[measure])
+    ]
+
+
+def _comparable(measure: str, pairs: list[tuple[dict, float]]) -> bool:
+    if measure.endswith(("_lcy", "_pct")) or measure in QUANTITY_COUNTS:
+        return True
+    units = {row.get("currency") or row.get("ccy_code") or row.get("unit") for row, _ in pairs}
+    return len(units) <= 1
+
+
 def _descriptive_analysis(prompt: str, datasets: dict[str, dict[str, Any]]) -> str:
-    wants_desc = bool(re.search(
-        r"\b(?:descriptive|analy[sz]e|analysis|breakdown|distribution|spread|concentration|"
-        r"summary|overview|insights?|pattern|outlier|compare|stands?\s+out|prescriptive|decision)\b",
-        prompt, re.I,
-    ))
-    if not wants_desc:
-        return ""
     notes: list[str] = []
-    for dataset in list(datasets.values())[:2]:
-        rows = [r for r in dataset.get("rows", []) if isinstance(r, dict)]
-        if len(rows) < 2 or dataset.get("source") not in {"oracle-thin", "partial"}:
+    offer = bool(OFFER_REQUEST.search(prompt)) and any(
+        data.get("tool") == "DEPOSIT_HISTORY" for data in datasets.values()
+    )
+    if offer:
+        note, _ = offer_review(datasets)
+        return "Descriptive analysis. " + note
+
+    available = [data for data in datasets.values() if data.get("source") in {"oracle-thin", "partial"} and data.get("rows")]
+    for dataset in available[:2]:
+        measure, label, pairs = _measure_values(dataset)
+        if not measure or len(pairs) < 2:
+            title = dataset["title"]
+            notes.append(f"{title} provides a snapshot. Compare it with equivalent earlier reports before drawing a trend.")
             continue
-        measure, label_key = _pick_measure_and_label(rows, dataset)
-        if not measure:
+        if not _comparable(measure, pairs):
+            notes.append(f"{dataset['title']} contains different units or currencies. Assess each separately or filter to one.")
             continue
-        pairs = [
-            (r, float(r[measure]))
-            for r in rows
-            if type(r.get(measure)) in (int, float)
-        ]
-        if len(pairs) < 2:
-            continue
-        values = [v for _, v in pairs]
-        ordered = sorted(pairs, key=lambda item: item[1], reverse=True)
-        top_row, top_val = ordered[0]
-        low_row, low_val = ordered[-1]
-        is_pct = measure.endswith("_pct") or "percent" in measure or "ratio" in measure
-        units = {str(r.get("currency")) for r in rows if r.get("currency")}
-        same_unit = measure.endswith("_lcy") or measure in QUANTITY_COUNTS or is_pct or len(units) <= 1
-        unit_fmt = lambda v, r=top_row: _quantity(measure, round(v, 2), r)
-        parts = [
-            f"Across {len(pairs)} row(s) in {dataset['title']}, {_label(measure)} spans "
-            f"{unit_fmt(low_val, low_row)} ({_entity_label(low_row, label_key)}) to "
-            f"{unit_fmt(top_val, top_row)} ({_entity_label(top_row, label_key)}), "
-            f"with a median of {unit_fmt(median(values))} and mean of {unit_fmt(mean(values))}."
-        ]
-        total = sum(values)
-        if same_unit and not is_pct and total > 0 and all(v >= 0 for v in values):
-            top1_share = round(100 * top_val / total, 1)
-            top3_share = round(100 * sum(v for _, v in ordered[:3]) / total, 1)
-            if len(ordered) >= 3:
-                parts.append(
-                    f"Total is {unit_fmt(total)}; the largest row holds {top1_share}% and the top 3 hold {top3_share}%."
-                )
-            else:
-                parts.append(f"Total is {unit_fmt(total)}; the largest row holds {top1_share}%.")
-        period_key = next((k for k in ("month_start", "exec_date", "report_date", "transaction_date")
-                           if all(isinstance(r.get(k), str) for r in rows)), None)
-        if period_key and len({r[period_key] for r in rows}) >= 2:
-            by_date = sorted(pairs, key=lambda item: item[0][period_key])
-            first_v, last_v = by_date[0][1], by_date[-1][1]
-            delta = last_v - first_v
-            pct_str = f" ({100 * delta / abs(first_v):+.1f}%)" if first_v else ""
-            parts.append(
-                f"From {by_date[0][0][period_key][:10]} to {by_date[-1][0][period_key][:10]}, "
-                f"it moved by {delta:+,.2f}{pct_str}."
-            )
-        notes.append(" ".join(parts))
-    return ("Descriptive analysis. " + " ".join(notes)) if notes else ""
+        ordered = sorted(pairs, key=lambda item: item[1])
+        low, low_value = ordered[0]
+        high, high_value = ordered[-1]
+        values = [value for _, value in pairs]
+        title = dataset["title"]
+        low_label = f" ({_entity_label(low, label)})" if label else ""
+        high_label = f" ({_entity_label(high, label)})" if label else ""
+        part = (f"Across {len(values)} returned observations in {title}, {_label(measure)} ranges "
+                f"from {_quantity(measure, low_value, low)}{low_label} to {_quantity(measure, high_value, high)}{high_label}, "
+                f"with a median of {_quantity(measure, median(values), high)}.")
+        periods = next((key for key in ("month_start", "exec_date", "report_date", "transaction_date", "calendar_date")
+                        if all(isinstance(row.get(key), str) for row, _ in pairs)
+                        and len({row[key] for row, _ in pairs}) == len(pairs)), None)
+        if periods:
+            chronological = sorted(pairs, key=lambda item: item[0][periods])
+            first, earlier = chronological[0]
+            last, later = chronological[-1]
+            formatted_delta = _quantity(measure, round(later - earlier, 2), last)
+            if measure.endswith("_pct"):
+                formatted_delta = f"{later - earlier:+.2f} percentage points"
+            part += f" From {first[periods][:10]} to {last[periods][:10]}, the change was {formatted_delta}."
+        elif dataset.get("tool") in {
+            "AGENCY_TOP_INFLOW_BRANCHES", "AGENCY_BRANCH_DEPOSIT_RANK", "MARKETING_DORMANT_BY_BRANCH",
+        } and sum(values) > 0 and all(value >= 0 for value in values):
+            share = 100 * sum(value for _, value in ordered[-3:]) / sum(values)
+            if len(values) > 3:
+                part += f" The three largest rows account for {share:.1f}% of the returned values."
+        if dataset.get("source") == "partial" or (dataset.get("row_limit") and len(dataset["rows"]) >= dataset["row_limit"]):
+            part += " Coverage is limited to the records returned by this view."
+        notes.append(part)
+    if not notes:
+        notes.append("The selected reports supplied no usable observations for this date or filter.")
+    return "Descriptive analysis. " + " ".join(notes)
 
 
 def _decision_support(prompt: str, datasets: dict[str, dict[str, Any]]) -> str:
-    wants_ai_help = bool(re.search(
-        r"\b(?:how\s+(?:(?:does|can|will)\s+)?(?:ai|the\s+assistant)\s+(?:help|support|assist)|"
-        r"ai\s+helps?|decision[\s-]?making)\b",
-        prompt, re.I,
-    ))
-    wants_prescriptive = bool(re.search(
-        r"\b(?:recommend\w*|next steps?|what should|what would you|prioriti[sz]e|investigate|"
-        r"decisions?|prescriptive|advise|eligib\w*|qualify|underwrit\w*|action\w*|improve|reduce|mitigate|strategy)\b",
-        prompt, re.I,
-    ))
-    if not (wants_prescriptive or wants_ai_help):
-        return ""
-    usable_ds = [
-        dataset for dataset in datasets.values()
-        if dataset.get("source") in {"oracle-thin", "partial"} and dataset.get("rows")
-    ]
-    ai_note = (
-        " How AI helps decide: it pulls verified read-only Oracle snapshots, computes descriptive concentration "
-        "and trend checks, ranks prescriptive follow-ups with evidence limits, and leaves approvals and policy "
-        "decisions to authorized reviewers."
-        if wants_ai_help else ""
+    available = [data for data in datasets.values() if data.get("source") in {"oracle-thin", "partial"} and data.get("rows")]
+    if not available:
+        return ("Prescriptive next steps. Confirm the date, scope and source feed. "
+                "The assistant surfaced the evidence gap so a reviewer can resolve it before acting.")
+    offer = bool(OFFER_REQUEST.search(prompt)) and any(
+        data.get("tool") == "DEPOSIT_HISTORY" for data in datasets.values()
     )
-    if not usable_ds:
-        return (
-            "Before acting, confirm the reporting date, metric coverage, and relevant records with the report owner."
-            + ai_note
+    if offer:
+        _, next_step = offer_review(datasets)
+        return "Prescriptive next steps. " + next_step + (
+            " How AI helps decide. It compares the same accounts over time and checks recorded risk, holdings "
+            "and servicing evidence so the banker can explain the shortlist."
         )
-    if re.search(r"\b(?:eligib\w*|qualify|underwrit\w*|credit decision|approve|approval)\b", prompt, re.I):
-        return (
-            "For a credit review, verify income and obligations, reconcile arrears and cash-flow history, "
-            "and obtain the applicable bureau and policy checks. The authorized credit reviewer makes the decision."
-            + ai_note
-        )
+
     actions: list[str] = []
-    for ds in usable_ds[:3]:
-        tool = ds.get("tool", "")
-        rows = ds.get("rows", [])
-        measure, label_key = _pick_measure_and_label(rows, ds)
-        top_name = _entity_label(
-            max(rows, key=lambda r: float(r[measure]) if measure and type(r.get(measure)) in (int, float) else float("-inf")),
-            label_key,
-        ) if measure and rows else None
-        if any(tag in tool for tag in ("NPL", "ARREAR", "EXPOSURE")):
-            target = f" starting with {top_name}" if top_name else ""
-            actions.append(
-                f"Prioritize credit servicing and collateral/early-warning checks{target}, reconcile aging buckets, "
-                "and review concentration limits."
-            )
-        elif any(tag in tool for tag in ("INFLOW", "DEPOSIT", "CASH_FLOW")):
-            target = f" around {top_name}" if top_name else ""
-            actions.append(
-                f"Compare with the equivalent prior period, check for one-off credits or timing differences{target}, "
-                "and stress-test liquidity reliance on the top branches."
-            )
-        elif any(tag in tool for tag in ("COST_TO_INCOME", "BRANCH_PROFIT", "PNL", "GL_SUMMARY", "INCOME")):
-            target = f" vs {top_name}" if top_name else ""
-            actions.append(
-                f"Benchmark operating-expense mix and fee income{target} across peer branches and confirm accruals "
-                "with Finance before reallocating budget."
-            )
-        elif "RM_ALL_PERFORMANCE" in tool:
-            actions.append(
-                "Separate the pooled 'Retail' bucket from individual managers, then benchmark top and bottom RMs "
-                "on deposit balance, MWK loan outstanding, and >90 DPD loans before setting portfolio targets."
-            )
-        elif "DORMANT" in tool or "RETAIL_STATUS" in tool or "CUSTOMER_GROWTH" in tool:
-            actions.append(
-                "Target reactivation outreach on high-count branches/segments and verify source dormancy-flag "
-                "refresh timing before launching campaigns."
-            )
+    if re.search(r"\b(?:eligib\w*|qualify|underwrit\w*|credit decision|approv\w*)\b", prompt, re.I):
+        actions.append("Verify affordability, obligations, arrears and applicable policy with an authorized credit reviewer.")
+    if GROWTH_REQUEST.search(prompt) or any(
+        dataset.get("tool") in {"MARKETING_RETAIL_GROWTH", "MARKETING_RETAIL_DEPOSIT_TREND"} for dataset in available
+    ):
+        actions.append(
+            "Compare like-for-like periods, then shortlist a branch or segment for a limited pilot. Against a "
+            "comparison group, track newly funded accounts, retained deposits, cost, margin and opt-outs before expanding."
+        )
+    for dataset in available[:2]:
+        tool = dataset.get("tool", "")
+        measure, label, pairs = _measure_values(dataset)
+        focus = _entity_label(max(pairs, key=lambda entry: entry[1])[0], label) if (
+            measure and label in {"branch_name", "business_segment"}
+            and pairs and _comparable(measure, pairs)
+        ) else None
+        if any(term in tool for term in ("NPL", "ARREAR", "EXPOSURE", "DELINQUENCY")):
+            where = f" Start with {focus} in the returned report." if focus else ""
+            actions.append("Reconcile arrears and exposure with servicing, and review concentration and early-warning indicators." + where)
+        elif any(term in tool for term in ("INFLOW", "DEPOSIT", "CASH_FLOW")):
+            where = f" Start by validating the returned figure for {focus}." if focus else ""
+            actions.append("Compare with the equivalent prior period and check for one-off credits or timing differences." + where)
+        elif any(term in tool for term in ("COST_TO_INCOME", "BRANCH_PROFIT", "PNL", "GL_SUMMARY", "INCOME")):
+            actions.append("Benchmark costs and income against comparable branches or periods, and reconcile accruals before reallocating budget.")
+        elif tool == "RM_ALL_PERFORMANCE":
+            actions.append("Review the pooled Retail portfolio separately from individual RMs before comparing targets.")
+        elif "DORMANT" in tool or "RETAIL_STATUS" in tool:
+            actions.append("Verify the dormancy flags and outreach permissions before testing a reactivation campaign.")
     if not actions:
-        actions.append("Compare with the equivalent prior period and reconcile material differences with the report owner.")
-    return "Prescriptive next steps. " + " ".join(dict.fromkeys(actions)) + ai_note
+        actions.append("Compare with the equivalent prior period and verify the record with the report owner before making changes.")
+    rationale = (
+        " How AI helps decide. It surfaces the relevant snapshot and comparison so authorized reviewers can check the "
+        "evidence before choosing an action."
+    )
+    return "Prescriptive next steps. " + " ".join(dict.fromkeys(actions[:3])) + rationale
 
 
 CONCEPT_ANSWERS: tuple[tuple[str, str], ...] = (
@@ -577,7 +566,7 @@ CONCEPT_ANSWERS: tuple[tuple[str, str], ...] = (
         "auditable checks tied directly to the leading branch, segment, or ratio (such as reviewing top NPL "
         "exposures, stress-testing deposit concentration, or benchmarking cost mix). (4) Human decision boundary "
         "— credit approvals, limit changes, account mutations, and policy exceptions remain strictly with "
-        "authorized reviewers. Open any approved report and ask for 'descriptive and prescriptive analysis' to run it on live figures.",
+        "authorized reviewers. Approved reports include descriptive analysis and prescriptive next steps automatically.",
     ),
     (
         r"\b(?:npl|non[\s-]?performing\s+loans?)\b",

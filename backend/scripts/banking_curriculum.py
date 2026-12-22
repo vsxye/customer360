@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import re
 from datetime import date, timedelta
 
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS, KEYWORD_CATALOG, normalize_query
@@ -133,7 +134,7 @@ def curriculum(count: int, *, validation=False, continuation=False):
                     )
                 if {"branch", "currency"} <= shared:
                     options.append(' excluding currency USD and branch is "Example"')
-                    options.append(f' where currency != USD and branch != "Example"')
+                    options.append(' where currency != USD and branch != "Example"')
                 elif "branch" in shared:
                     options.append(' where branch is "Example"')
                     options.append(' excluding branch "Example"')
@@ -192,6 +193,13 @@ def curriculum(count: int, *, validation=False, continuation=False):
                     prompt = f"For the custom workbench, {prompt[0].lower()}{prompt[1:]} {display}"
                 else:
                     prompt = f"For the custom workbench, {prompt[0].lower()}{prompt[1:]}"
+                if ids and rng.random() < 0.30:
+                    prompt = re.sub(r"\b(deposit|inflows|balances|accounts|gradient|blue|green|growth)\b",
+                                    lambda match: {
+                                        "deposit": "depsoit", "inflows": "inflws", "balances": "balnces",
+                                        "accounts": "acounts", "gradient": "graident", "blue": "blu",
+                                        "green": "gren", "growth": "grwth",
+                                    }[match[0].lower()], prompt, flags=re.I)
             if validation:
                 prompt = f"In the handover workspace, {prompt[0].lower()}{prompt[1:]}"
             key = (dashboard, normalize_query(prompt))

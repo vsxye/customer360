@@ -44,6 +44,7 @@ export type UiAction = {
   color_name?: string;
   palette?: string[];
   direction?: 'horizontal' | 'vertical' | 'diagonal';
+  spread?: 'inside' | 'across';
   load_all?: boolean;
   series_index?: number;
   option?: keyof ChartDisplayOptions | 'excludeSeries' | 'reset';
@@ -179,6 +180,7 @@ export function makeChart(
     colorOverride?: string;
     gradient?: string[];
     gradientDirection?: 'horizontal' | 'vertical' | 'diagonal';
+    gradientSpread?: 'inside' | 'across';
     seriesColors?: Record<number, string>;
     chartTypeOverride?: ChartType;
     displayOptions?: ChartDisplayOptions;
@@ -310,6 +312,7 @@ export function makeChart(
     colorOverride: options?.colorOverride,
     gradient: options?.gradient,
     gradientDirection: options?.gradientDirection,
+    gradientSpread: options?.gradientSpread,
     seriesColors: options?.seriesColors,
     displayOptions: disp,
     tableColumns: [],

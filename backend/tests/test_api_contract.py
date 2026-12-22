@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import httpx
+
 from app.agents.assistant_graph import run_assistant_graph
 from app.config import settings
 from app.main import create_app
+from app.services import model_service
 from app.services.query_registry import APPROVED_QUERY_REGISTRY
 
 
@@ -14,6 +17,30 @@ def test_health_endpoint():
     assert body["status"] == "ok"
     assert "oracle" in body["services"]
     assert "llm" in body["services"]
+
+
+def test_embedding_health_probes_during_interactive_cooldown(monkeypatch):
+    monkeypatch.setattr(model_service, "_embed_cooldown_until", float("inf"))
+
+    def cold_model(texts, *, timeout):
+        assert texts == ["healthcheck"]
+        assert timeout > 4.0
+        return [[0.0] * settings.embedding_dim]
+
+    monkeypatch.setattr(model_service, "embed_batch_with_bge", cold_model)
+    assert model_service.check_embedding_health().startswith("online")
+    assert model_service._embed_cooldown_until == 0.0
+
+
+def test_embedding_health_timeout_leaves_interactive_requests_available(monkeypatch):
+    monkeypatch.setattr(model_service, "_embed_cooldown_until", 0.0)
+
+    def unavailable_model(texts, *, timeout):
+        raise httpx.ReadTimeout("test timeout")
+
+    monkeypatch.setattr(model_service, "embed_batch_with_bge", unavailable_model)
+    assert model_service.check_embedding_health() == "offline"
+    assert model_service._embed_cooldown_until == 0.0
 
 
 def test_query_registry_is_readonly():
@@ -124,6 +151,8 @@ def test_conversation_never_emits_an_invented_number(monkeypatch):
     datasets = {
         "cfo-branch-profit": {
             "title": "Branch Profitability",
+            "source": "oracle-thin",
+            "tool": "CFO_BRANCH_PROFIT",
             "as_of_date": "2025-12-31",
             "rows": [{"branch_name": "Example", "net_result_lcy": 25}],
         }
@@ -137,9 +166,10 @@ def test_conversation_never_emits_an_invented_number(monkeypatch):
     # When LLM narration is opted in, placeholder grounding still blocks invented numbers.
     monkeypatch.setattr(settings, "llm_narrate_enabled", True)
     answer, narrated = conversation.conversational_reply("How much was the branch's net result?", datasets)
-    assert narrated and answer == (
+    assert narrated and answer.startswith(
         "Here is a summary. In branch profitability, Example shows net result of MWK 25."
     )
+    assert "Descriptive analysis." in answer and "Prescriptive next steps." in answer
 
     monkeypatch.setattr(
         conversation, "generate_with_qwen", lambda *a, **k: '{"reply":"Profit was 800. [FACT_A]"}',
@@ -276,6 +306,87 @@ def test_explicit_bank_scope_excludes_customer_reports():
     }).get_json()
     assert result["widget_ids"] == []
     assert "customer data" in result["summary"]
+
+
+def test_offer_review_requires_comparable_deposits_and_human_decision():
+    from app.services.decision_support import offer_review
+
+    deposits = {
+        "title": "Balances", "tool": "DEPOSIT_HISTORY", "source": "oracle-thin",
+        "rows": [
+            {"year": 2025, "month": month, "cif_acc_num": "••••2001", "acc_current_bal_lcy": value}
+            for month, value in ((10, 100), (11, 200), (12, 300))
+        ],
+    }
+    profile = {"tool": "CUSTOMER_PROFILE", "source": "oracle-thin", "rows": [
+        {"risk_rating": "LOW", "credit_rating": None, "per_sex": "F", "age_years": 37},
+    ]}
+    evidence, action = offer_review({"balances": deposits, "profile": profile})
+    assert "three consecutive" in evidence and "MWK 100.00" in evidence and "LOW" in evidence
+    assert "affordability" in action and "savings or term-deposit" in action and "authorized reviewer" in action
+    assert "37" not in evidence and "eligible" not in action
+
+    arrears = {"tool": "DELINQUENCY_HISTORY", "source": "oracle-thin", "rows": [{"od_days": 110}]}
+    assert "servicing review" in offer_review({"balances": deposits, "arrears": arrears})[1]
+    deposits["rows"][-1]["cif_acc_num"] = "••••2002"
+    assert "does not establish" in offer_review({"balances": deposits})[0]
+
+
+def test_offer_and_growth_questions_open_approved_evidence():
+    client = create_app().test_client()
+    offer = client.post("/api/assistant/demo", json={
+        "cif": "0000100", "prompt": "If this customer is maintaining good balances, what can we offer him?",
+    }).get_json()
+    assert {"c360-month-end", "c360-profile", "c360-products", "c360-delinquency"} <= set(offer["widget_ids"])
+    growth = client.post("/api/assistant/demo", json={
+        "cif": "0000100", "dashboard_id": "marketing", "prompt": "How can AI help us grow the bank?",
+    }).get_json()
+    assert {"mkt-customer-growth", "mkt-deposit-growth", "mkt-retail-status"} <= set(growth["widget_ids"])
+
+
+def test_typos_and_reordered_gradient_keep_the_requested_metric():
+    client = create_app().test_client()
+    prompts = (
+        "top 3 depsoit inflws blu gren yelow graident",
+        "grdnt for top 3 diposit inlfows blue green yellow",
+        "blu gren yelow grdnt top 3 depsit inflws",
+    )
+    for prompt in prompts:
+        result = client.post("/api/assistant/demo", json={
+            "cif": "0000100", "dashboard_id": "agency-banking", "prompt": prompt,
+        }).get_json()
+        assert result["widget_ids"] == ["agb-top-inflow"], prompt
+        assert result["ui_actions"][0]["palette"] == ["#2563eb", "#16a34a", "#ca8a04"], prompt
+    style = client.post("/api/assistant/demo", json={
+        "cif": "0000100", "dashboard_id": "agency-banking", "prompt": "pls grdnt blu gren yelow on the inflow chart",
+        "active_widgets": [{"id": "agb-top-inflow", "title": "Deposit Inflow Chart"}],
+    }).get_json()
+    assert style["widget_ids"] == [] and style["ui_actions"][0]["type"] == "set_gradient"
+    from app.services.ui_action_parser import parse_ui_actions
+
+    actions, _, _ = parse_ui_actions('Show deposit inflows where branch is "Blue Green" with a gradient')
+    assert not any(action["type"] == "set_gradient" for action in actions)
+
+
+def test_plural_gradient_targets_every_chart_or_one_named_report_instance():
+    from app.services.ui_action_parser import parse_ui_actions
+
+    active = [
+        {"id": "agb-top-inflow", "title": "Top 10 Deposit Inflow Branches", "tile_id": "inflow/2025-11-30",
+         "as_of_date": "2025-11-30"},
+        {"id": "agb-top-inflow", "title": "Top 10 Deposit Inflow Branches", "tile_id": "inflow/2025-12-31",
+         "as_of_date": "2025-12-31"},
+        {"id": "custom-deposits", "title": "Branch Deposit Ranking", "tile_id": "deposits/2025-12-31"},
+    ]
+    actions, data, pure = parse_ui_actions("add yellow orange gradients on everything", active)
+    assert pure and not data and actions[0]["scope"] == "all"
+    assert actions[0]["palette"] == ["#ca8a04", "#ea580c"]
+    actions, data, pure = parse_ui_actions('Add an amber magenta cyan gradient on "Top 10 Deposit Inflow Branches"', active)
+    assert pure and not data and actions[0]["target_ids"] == ["inflow/2025-12-31"]
+    actions, _, pure = parse_ui_actions("Give top 10 deposit inflow branches for 2025-11-30 an orange green gradient", active)
+    assert pure and actions[0]["target_ids"] == ["inflow/2025-11-30"]
+    actions, _, pure = parse_ui_actions("Show deposit inflows and add yellow orange gradients on everything", active)
+    assert not pure and actions[0]["scope"] == "all"
 
 
 def test_false_positive_guards_for_policy_questions_and_keyword_hijacks():
@@ -547,3 +658,31 @@ def test_all_relation_managers_performance_routes_from_every_tab():
     }
     ans, _ = conversational_reply(prompt, rm_ds, narrate=False)
     assert "2 relationship manager" in ans and "Example RM" in ans and "pooled retail" in ans.lower()
+
+
+def test_natural_gradient_word_orders_hyphens_targets_and_spread():
+    from app.services.ui_action_parser import parse_ui_actions
+
+    g1, _, pure1 = parse_ui_actions("red to blue gradient")
+    assert pure1 and g1[0]["type"] == "set_gradient" and g1[0]["palette"] == ["#dc2626", "#2563eb"]
+
+    g2, _, pure2 = parse_ui_actions("make the chart a red, orange, yellow gradient")
+    assert pure2 and g2[0]["type"] == "set_gradient" and len(g2[0]["palette"]) == 3
+
+    g3, _, pure3 = parse_ui_actions("apply sunset gradient to all charts")
+    assert pure3 and g3[0]["type"] == "set_gradient" and g3[0]["scope"] == "all" and len(g3[0]["palette"]) == 4
+
+    g4, _, pure4 = parse_ui_actions("use teal-to-amber-to-navy gradient")
+    assert pure4 and g4[0]["type"] == "set_gradient" and len(g4[0]["palette"]) == 3
+
+    g5, _, _ = parse_ui_actions("gradient from navy, teal, amber and #ab3798 on the deposit chart")
+    assert g5[0]["type"] == "set_gradient" and g5[0]["scope"] == "widgets" and len(g5[0]["palette"]) == 4
+
+    g6, _, _ = parse_ui_actions("color the loan chart red to blue gradient")
+    assert g6[0]["type"] == "set_gradient" and g6[0]["scope"] == "widgets"
+
+    g7, _, _ = parse_ui_actions("rainbow gradient across all bars")
+    assert g7[0]["type"] == "set_gradient" and g7[0]["scope"] == "all" and g7[0]["spread"] == "across"
+
+    g8, _, _ = parse_ui_actions("make it sunset")
+    assert g8[0]["type"] == "set_gradient" and len(g8[0]["palette"]) == 4

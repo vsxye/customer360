@@ -12,6 +12,7 @@ from app.db.models import QueryCatalogEmbedding
 from app.db.session import SessionLocal
 from app.schemas.assistant import LangGraphStep
 from app.services.custom_widgets import metric_request
+from app.services.decision_support import DECISION_REQUEST, GROWTH_REPORTS, GROWTH_REQUEST, OFFER_REPORTS, OFFER_REQUEST
 from app.services.model_service import embed_with_bge, generate_with_qwen
 from app.services.ui_action_parser import parse_ui_actions
 from app.services.widget_catalog import (
@@ -129,7 +130,7 @@ def _ui_action_extract(state: AssistantState) -> AssistantState:
             confidence=1.0 if is_pure else state["confidence"],
             mode="ui-action" if is_pure else "analytics",
         )
-    return _step(state, "ui_action_parser", "skipped", "No UI customization directives", data_prompt=state["prompt"])
+    return _step(state, "ui_action_parser", "skipped", "No UI customization directives", data_prompt=data_prompt or state["prompt"])
 
 
 def _vector_matches(prompt: str, allowed: list[str]) -> list[tuple[str, float]]:
@@ -243,6 +244,20 @@ def _retrieve(state: AssistantState) -> AssistantState:
             matched_ids=metrics,
             confidence=0.92,
             mode="analytics",
+        )
+
+    offer = OFFER_REQUEST.search(raw_prompt)
+    customer_context = dashboard == "customer-360" or re.search(r"\b(?:this customer|him|her|their|risk score|credit score)\b", raw_prompt, re.I)
+    if offer and customer_context:
+        return _step(
+            state, "decision_support", "ok", "Selected balance history, internal risk, holdings and servicing evidence",
+            matched_ids=list(OFFER_REPORTS), confidence=0.94, mode="analytics",
+        )
+    if GROWTH_REQUEST.search(raw_prompt) and DECISION_REQUEST.search(raw_prompt):
+        exact = keyword_route(metric_request(raw_prompt), dashboard)
+        return _step(
+            state, "decision_support", "ok", "Selected approved evidence for growth and retention review",
+            matched_ids=exact or list(GROWTH_REPORTS), confidence=0.92, mode="analytics",
         )
 
     if _is_conceptual_or_schema_question(raw_prompt):

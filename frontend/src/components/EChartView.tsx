@@ -46,6 +46,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
   const palette = getMonochromePalette(isDark);
   const stops = widget.gradient?.filter(hex => /^#[0-9a-f]{6}$/i.test(hex)) ?? [];
   const dir = widget.gradientDirection;
+  const spread = widget.gradientSpread;
   const gradient = (horizontal: boolean) => {
     if (stops.length < 2) return undefined;
     const isDiagonal = dir === 'diagonal';
@@ -70,6 +71,16 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
   };
   const verticalFill = gradient(false);
   const horizontalFill = gradient(true);
+  // Ramp colors smoothly across bars when explicitly requested or when gradient runs perpendicular to bars.
+  const barRampAcross = (isHorizontalBar: boolean) =>
+    stops.length >= 2 && (spread === 'across' || (!spread && (isHorizontalBar ? dir === 'vertical' : dir === 'horizontal')));
+  const barDatum = (values: number[], isHorizontalBar: boolean) =>
+    barRampAcross(isHorizontalBar)
+      ? values.map((value, idx) => ({
+          value,
+          itemStyle: { color: interpolateStop(values.length > 1 ? idx / (values.length - 1) : 0) },
+        }))
+      : values;
 
   const anim: Partial<EChartsOption> = reducedMotion
     ? { animation: false }
@@ -97,7 +108,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
       itemStyle: {
         color: widget.seriesColors?.[i]
           ?? (stops.length > 1
-            ? (widget.labels.length > 1 ? interpolateStop(i / (widget.labels.length - 1)) : horizontalFill)
+            ? (widget.labels.length > 1 && spread !== 'inside' ? interpolateStop(i / (widget.labels.length - 1)) : horizontalFill)
             : (widget.colorOverride ? tintHex(widget.colorOverride, i) : palette[i % palette.length])),
       },
     }));
@@ -143,9 +154,9 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
           name: s?.name ?? 'Value',
           type: 'bar',
           barMaxWidth: 18,
-          itemStyle: { color: widget.seriesColors?.[0] ?? horizontalFill ?? barColor, borderRadius: [0, 3, 3, 0] },
+          itemStyle: { color: widget.seriesColors?.[0] ?? (barRampAcross(true) ? barColor : horizontalFill ?? barColor), borderRadius: [0, 3, 3, 0] },
           label: { show: disp?.showLabels ?? true, position: 'right', formatter: `{c}${unit}`, fontSize: 10, color: axisColor, fontWeight: 600 },
-          data: s?.data ?? [],
+          data: widget.seriesColors?.[0] ? (s?.data ?? []) : barDatum(s?.data ?? [], true),
         },
       ],
     };
@@ -161,17 +172,25 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
       yAxis: { type: 'value', axisLabel: { fontSize: 10, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
       series: widget.series.map((s, idx) => {
         const lineColor = widget.seriesColors?.[idx] ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]);
+        const seriesGrad = stops.length >= 2 && widget.series.length > 1 && spread !== 'inside'
+          ? interpolateStop(idx / (widget.series.length - 1))
+          : undefined;
         return {
           name: s.name,
           type: 'line',
           smooth: smoothLine ? 0.35 : false,
           symbol: 'circle',
-          symbolSize: 5,
-          lineStyle: { width: 2, color: widget.seriesColors?.[idx] ?? horizontalFill ?? lineColor },
-          itemStyle: { color: widget.seriesColors?.[idx] ?? stops[0] ?? lineColor },
+          symbolSize: 6,
+          lineStyle: { width: 2.5, color: widget.seriesColors?.[idx] ?? seriesGrad ?? horizontalFill ?? lineColor },
+          itemStyle: { color: widget.seriesColors?.[idx] ?? seriesGrad ?? stops[0] ?? lineColor },
           label: { show: showLabels, position: 'top', formatter: `{c}${unit}`, fontSize: 9, color: axisColor },
-          areaStyle: areaFill ? { color: verticalFill ?? lineColor, opacity: verticalFill ? 0.22 : 0.06 } : undefined,
-          data: s.data,
+          areaStyle: areaFill ? { color: seriesGrad ?? verticalFill ?? lineColor, opacity: (seriesGrad || verticalFill) ? 0.32 : 0.06 } : undefined,
+          data: !widget.seriesColors?.[idx] && !seriesGrad && stops.length >= 2
+            ? s.data.map((value, ptIdx) => ({
+                value,
+                itemStyle: { color: interpolateStop(s.data.length > 1 ? ptIdx / (s.data.length - 1) : 0) },
+              }))
+            : s.data,
         };
       }),
     };
@@ -191,7 +210,12 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
         stack: 'total',
         barMaxWidth: 32,
         label: { show: showLabels, fontSize: 9, color: '#fafafa' },
-        itemStyle: { color: widget.seriesColors?.[idx] ?? verticalFill ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]) },
+        itemStyle: {
+          color: widget.seriesColors?.[idx]
+            ?? (stops.length >= 2 && widget.series.length > 1
+              ? interpolateStop(idx / (widget.series.length - 1))
+              : verticalFill ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length])),
+        },
         data: s.data,
       })),
     };
@@ -241,17 +265,25 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     grid: { left: 10, right: 16, top: 18, bottom: showLegend ? 34 : 18, containLabel: true },
     xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: { fontSize: 10, color: axisColor } },
     yAxis: { type: 'value', axisLabel: { fontSize: 10, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
-    series: widget.series.map((s, idx) => ({
-      name: s.name,
-      type: 'bar',
-      barMaxWidth: 28,
-      label: { show: showLabels, position: 'top', formatter: `{c}${unit}`, fontSize: 9, color: axisColor },
-      itemStyle: {
-        color: widget.seriesColors?.[idx] ?? verticalFill ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]),
-        borderRadius: [3, 3, 0, 0],
-      },
-      data: s.data,
-    })),
+    series: widget.series.map((s, idx) => {
+      const seriesRamp = stops.length >= 2 && widget.series.length > 1 && !barRampAcross(false)
+        ? interpolateStop(idx / (widget.series.length - 1))
+        : undefined;
+      return {
+        name: s.name,
+        type: 'bar',
+        barMaxWidth: 28,
+        label: { show: showLabels, position: 'top', formatter: `{c}${unit}`, fontSize: 9, color: axisColor },
+        itemStyle: {
+          color: widget.seriesColors?.[idx]
+            ?? seriesRamp
+            ?? (barRampAcross(false) ? undefined : verticalFill)
+            ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]),
+          borderRadius: [3, 3, 0, 0],
+        },
+        data: widget.seriesColors?.[idx] || seriesRamp ? s.data : barDatum(s.data, false),
+      };
+    }),
   };
 }
 

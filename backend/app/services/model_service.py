@@ -131,5 +131,11 @@ def check_llm_health() -> str:
 
 
 def check_embedding_health() -> str:
-    vector = embed_with_bge("healthcheck")
-    return f"online ({settings.embedding_model}, dim={len(vector)})" if vector else "offline"
+    global _embed_cooldown_until
+    # A cold model load can exceed the interactive query timeout.
+    try:
+        vector = embed_batch_with_bge(["healthcheck"], timeout=12.0)[0]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        return "offline"
+    _embed_cooldown_until = 0.0
+    return f"online ({settings.embedding_model}, dim={len(vector)})"

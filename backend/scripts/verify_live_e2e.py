@@ -133,6 +133,9 @@ def verdict(stage, response, required):
         return "wrong or missing metric"
     if any(report.get("source") not in {"oracle-thin", "partial"} for report in reports.values()):
         return "Oracle result unavailable"
+    summary = data.get("summary", "")
+    if "Descriptive analysis." not in summary or "Prescriptive next steps." not in summary:
+        return "report missing descriptive or prescriptive analysis"
     if stage == 1 and len(reports) != 2:
         return "combined metric missing or overmatched"
     if stage == 2 and data.get("as_of_date") != DATE:
@@ -223,6 +226,22 @@ def check_availability(base, keycloak, common, passes, report_path):
                     problem = verdict(stage, response, wid)
                     if problem:
                         failures.append(f"{STAGES[stage]}: {problem}")
+                for dashboard, prompt, expected, required_text in (
+                    ("customer-360", "What could we offer this customer based on his balances and risk score?",
+                     {"c360-month-end", "c360-profile", "c360-delinquency"}, "banker"),
+                    ("marketing", "How can AI help us grow the bank?",
+                     {"mkt-customer-growth", "mkt-deposit-growth", "mkt-retail-status"}, "pilot"),
+                    ("agency-banking", "top 3 depsoit inflws blu gren yelow graident",
+                     {"agb-top-inflow"}, "gradient"),
+                ):
+                    response = client.post("/api/assistant/query", headers=headers, json={
+                        **common, "prompt": prompt, "dashboard_id": dashboard,
+                    })
+                    posted = response.json() if response.status_code == 200 else {}
+                    summary = posted.get("summary", "").lower()
+                    if (not expected <= set(posted.get("widget_ids", [])) or required_text not in summary
+                            or "descriptive analysis." not in summary or "prescriptive next steps." not in summary):
+                        failures.append(f"{dashboard} decision or natural-language verification failed")
             except (httpx.HTTPError, ValueError, KeyError) as error:
                 failures.append(type(error).__name__)
             results.append({"cycle": cycle + 1, "failures": failures, "seconds": round(monotonic() - started, 2)})

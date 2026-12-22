@@ -32,6 +32,10 @@ from app.services.redis_cache import check_redis
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS, DASHBOARD_SCOPES
 
 _DEVELOPMENT_SESSION_KEY = secrets.token_urlsafe(48)
+WIDGET_ACTIONS = {
+    "set_widget_color", "set_all_colors", "set_series_color", "set_palette", "set_gradient",
+    "set_chart_type", "set_chart_option", "set_widget_size", "rename_widget", "remove_widget",
+}
 
 
 def create_app() -> Flask:
@@ -374,15 +378,14 @@ def create_app() -> Flask:
             ))
             mode = "custom-view"
 
+        if needs_metric_clarification and not datasets and not widget_ids:
+            ui_actions = [action for action in ui_actions if action["type"] not in WIDGET_ACTIONS]
+
         if pure_ui_command and ui_actions:
-            active = {widget.get(key) for widget in body.active_widgets for key in ("id", "metric_id")}
-            widget_actions = {
-                "set_widget_color", "set_all_colors", "set_series_color", "set_palette", "set_gradient",
-                "set_chart_type", "set_chart_option", "set_widget_size", "rename_widget", "remove_widget",
-            }
+            active = {widget.get(key) for widget in body.active_widgets for key in ("id", "metric_id", "tile_id")}
             applicable = [
                 action for action in ui_actions
-                if action["type"] not in widget_actions or (
+                if action["type"] not in WIDGET_ACTIONS or (
                     body.active_widgets and (
                         action.get("scope") != "widgets" or active.intersection(action.get("target_ids", []))
                     )
@@ -420,8 +423,10 @@ def create_app() -> Flask:
                 summary = f"I opened all {len(widget_ids)} demo metrics for this dashboard."
             if ui_actions:
                 summary += " " + format_ui_action_summary(ui_actions)
-            else:
-                summary += " Ask me to recolor any chart, change chart types, or compare another metric."
+            summary += (
+                "\n\nDescriptive analysis. These widgets show the demo snapshot."
+                "\n\nPrescriptive next steps. Open a live workspace to confirm the date, scope and result before making a decision."
+            )
         elif needs_metric_clarification:
             summary = "I couldn’t match that data request to an approved report. Name the metric to use, then tell me how you want to filter, rank, or chart it."
         elif is_conversational and (demo_mode or body.demo or not body.narrate):

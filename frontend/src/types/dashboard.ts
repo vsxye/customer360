@@ -174,6 +174,7 @@ export interface WidgetConfig {
   colorOverride?: string;
   gradient?: string[];
   gradientDirection?: 'horizontal' | 'vertical' | 'diagonal';
+  gradientSpread?: 'inside' | 'across';
   seriesColors?: Record<number, string>;
   displayOptions?: ChartDisplayOptions;
   kpis?: KpiItem[];

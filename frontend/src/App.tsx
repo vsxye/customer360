@@ -47,11 +47,22 @@ type Entry = Dataset & {
   colorOverride?: string;
   gradient?: string[];
   gradientDirection?: 'horizontal' | 'vertical' | 'diagonal';
+  gradientSpread?: 'inside' | 'across';
   seriesColors?: Record<number, string>;
   chartTypeOverride?: ChartType;
   displayOptions?: ChartDisplayOptions;
   forceFull?: boolean;
 };
+const GRADIENT_PRESETS_UI: { id: string; label: string; stops: string[] }[] = [
+  { id: 'sunset', label: 'Sunset', stops: ['#1e1b4b', '#be123c', '#f97316', '#facc15'] },
+  { id: 'ocean', label: 'Ocean', stops: ['#0f172a', '#1d4ed8', '#0891b2', '#5eead4'] },
+  { id: 'aurora', label: 'Aurora', stops: ['#0f766e', '#10b981', '#38bdf8', '#8b5cf6'] },
+  { id: 'viridis', label: 'Viridis', stops: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'] },
+  { id: 'rainbow', label: 'Rainbow', stops: ['#dc2626', '#ea580c', '#eab308', '#16a34a', '#2563eb', '#7c3aed'] },
+  { id: 'fire', label: 'Fire', stops: ['#450a0a', '#dc2626', '#f97316', '#fde047'] },
+  { id: 'ice', label: 'Ice', stops: ['#1e3a8a', '#0284c7', '#38bdf8', '#e0f2fe'] },
+  { id: 'twilight', label: 'Twilight', stops: ['#0f172a', '#312e81', '#6d28d9', '#db2777'] },
+];
 const SCOPE_LABELS: Record<string, string> = {
   customer: 'Customer',
   'relationship-manager': 'RM Portfolio',
@@ -68,6 +79,22 @@ const QUICK_COLORS = [
 ];
 
 type Turn = { actor: 'You' | 'Assistant'; text: string; mode?: string };
+
+function AssistantAnswer({ text }: { text: string }) {
+  return text.split(/\n\n+/).map((paragraph, index) => {
+    const section = /^(Descriptive analysis|Prescriptive next steps)\.\s*/.exec(paragraph);
+    if (!section) return <p key={index}>{paragraph}</p>;
+    const heading = section[1] === 'Descriptive analysis' ? 'What the data shows' : 'What to do next';
+    const [body, rationale] = paragraph.slice(section[0].length).split(' How AI helps decide. ');
+    return (
+      <section className="answer-analysis" key={index} aria-label={heading}>
+        <h3>{heading}</h3>
+        <p>{body}</p>
+        {rationale && <p className="answer-rationale">{rationale}</p>}
+      </section>
+    );
+  });
+}
 type HealthState = { oracle: boolean | null; postgres: boolean; redis: boolean; llm: string };
 
 const compactViewport = '(max-width: 959px)';
@@ -115,7 +142,14 @@ function Result({
   onToggle: () => void;
   onRemove: () => void;
   onToggleChartType: (type: ChartType) => void;
-  onCustomize: (patch: { colorOverride?: string | null; chartTypeOverride?: ChartType | null; displayOptions?: ChartDisplayOptions | null }) => void;
+  onCustomize: (patch: {
+    colorOverride?: string | null;
+    gradient?: string[] | null;
+    gradientDirection?: 'horizontal' | 'vertical' | 'diagonal' | null;
+    gradientSpread?: 'inside' | 'across' | null;
+    chartTypeOverride?: ChartType | null;
+    displayOptions?: ChartDisplayOptions | null;
+  }) => void;
 }) {
   const bodyId = useId();
   const [customOpen, setCustomOpen] = useState(false);
@@ -127,6 +161,7 @@ function Result({
         colorOverride: entry.colorOverride,
         gradient: entry.gradient,
         gradientDirection: entry.gradientDirection,
+        gradientSpread: entry.gradientSpread,
         seriesColors: entry.seriesColors,
         chartTypeOverride: entry.chartTypeOverride,
         displayOptions: entry.displayOptions,
@@ -163,7 +198,11 @@ function Result({
           {(entry.colorOverride || entry.gradient?.length) && (
             <span
               className="custom-color-swatch"
-              style={{ background: entry.gradient?.length ? `linear-gradient(90deg, ${entry.gradient.join(', ')})` : entry.colorOverride }}
+              style={{
+                background: entry.gradient?.length
+                  ? `linear-gradient(${entry.gradientDirection === 'vertical' ? '180deg' : entry.gradientDirection === 'diagonal' ? '135deg' : '90deg'}, ${entry.gradient.join(', ')})`
+                  : entry.colorOverride,
+              }}
               title={entry.gradient?.length ? `${entry.gradient.length}-color gradient` : `Custom color ${entry.colorOverride}`}
               aria-label={entry.gradient?.length ? `${entry.gradient.length}-color gradient` : `Custom color ${entry.colorOverride}`}
             />
@@ -250,6 +289,92 @@ function Result({
                 </div>
               </div>
               <div className="customize-row">
+                <span>Gradient</span>
+                <div className="gradient-preset-row" role="group" aria-label="Gradient presets">
+                  {GRADIENT_PRESETS_UI.map(preset => {
+                    const active = entry.gradient?.join(',').toLowerCase() === preset.stops.join(',').toLowerCase();
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={'gradient-preset-btn ' + (active ? 'active' : '')}
+                        style={{ background: `linear-gradient(90deg, ${preset.stops.join(', ')})` }}
+                        title={`${preset.label} gradient (${preset.stops.length} stops)`}
+                        aria-label={`${preset.label} gradient`}
+                        onClick={() => onCustomize({ gradient: [...preset.stops] })}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+              {entry.gradient && entry.gradient.length >= 2 && (
+                <div className="customize-row gradient-controls">
+                  <span>Stops</span>
+                  <div className="stop-list">
+                    {entry.gradient.map((stop, idx) => (
+                      <input
+                        key={idx}
+                        type="color"
+                        className="color-picker"
+                        value={stop}
+                        aria-label={`Gradient stop ${idx + 1}`}
+                        onChange={e => {
+                          const next = [...(entry.gradient ?? [])];
+                          next[idx] = e.target.value;
+                          onCustomize({ gradient: next });
+                        }}
+                      />
+                    ))}
+                    {entry.gradient.length < 16 && (
+                      <button
+                        type="button"
+                        className="quiet mini-btn"
+                        aria-label="Add gradient stop"
+                        onClick={() => onCustomize({ gradient: [...(entry.gradient ?? []), entry.gradient?.at(-1) ?? '#2563eb'] })}
+                      >
+                        + Stop
+                      </button>
+                    )}
+                    {entry.gradient.length > 2 && (
+                      <button
+                        type="button"
+                        className="quiet mini-btn"
+                        aria-label="Remove last gradient stop"
+                        onClick={() => onCustomize({ gradient: (entry.gradient ?? []).slice(0, -1) })}
+                      >
+                        −
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="quiet mini-btn"
+                      onClick={() => onCustomize({ gradient: null, gradientDirection: null, gradientSpread: null })}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <select
+                    aria-label="Gradient direction"
+                    value={entry.gradientDirection ?? ''}
+                    onChange={e => onCustomize({ gradientDirection: (e.target.value || null) as 'horizontal' | 'vertical' | 'diagonal' | null })}
+                  >
+                    <option value="">Auto dir</option>
+                    <option value="vertical">Vertical</option>
+                    <option value="horizontal">Horizontal</option>
+                    <option value="diagonal">Diagonal</option>
+                  </select>
+                  <select
+                    aria-label="Gradient spread"
+                    value={entry.gradientSpread ?? ''}
+                    onChange={e => onCustomize({ gradientSpread: (e.target.value || null) as 'inside' | 'across' | null })}
+                  >
+                    <option value="">Auto spread</option>
+                    <option value="inside">Inside bar</option>
+                    <option value="across">Across bars</option>
+                  </select>
+                </div>
+              )}
+              <div className="customize-row">
                 <label htmlFor={`sort-${entry.tile}`}>Sort</label>
                 <select
                   id={`sort-${entry.tile}`}
@@ -292,7 +417,7 @@ function Result({
                 <button
                   type="button"
                   className="quiet"
-                  onClick={() => onCustomize({ colorOverride: null, chartTypeOverride: null, displayOptions: null })}
+                  onClick={() => onCustomize({ colorOverride: null, gradient: null, gradientDirection: null, gradientSpread: null, chartTypeOverride: null, displayOptions: null })}
                 >
                   Reset
                 </button>
@@ -475,7 +600,7 @@ export default function App() {
 
   function resetAllColors() {
     setEntries(current =>
-      current.map(item => ({ ...item, colorOverride: undefined, gradient: undefined, gradientDirection: undefined, seriesColors: undefined })),
+      current.map(item => ({ ...item, colorOverride: undefined, gradient: undefined, gradientDirection: undefined, gradientSpread: undefined, seriesColors: undefined })),
     );
   }
 
@@ -566,7 +691,7 @@ export default function App() {
       if (entry.dashboardId !== dashboardId) return false;
       if (action.scope === 'all') return true;
       if (action.scope === 'widgets' && action.target_ids?.length) {
-        return action.target_ids.some(tid => entry.id === tid || entry.metric_id === tid);
+        return action.target_ids.some(tid => entry.tile === tid || entry.id === tid || entry.metric_id === tid);
       }
       if (action.target_hint && action.target_hint.length >= 3) {
         const words = action.target_hint.toLowerCase().split(/\s+/).filter(w => w.length >= 3);
@@ -599,7 +724,16 @@ export default function App() {
         const stops = action.palette.filter(value => /^#[0-9a-f]{6}$/i.test(value)).slice(0, 16);
         if (stops.length < 2) continue;
         setEntries(current => current.map(e => matchTargets(e, action)
-          ? { ...e, gradient: stops, gradientDirection: action.direction, colorOverride: undefined, seriesColors: undefined, chartTypeOverride: e.chartTypeOverride === 'table' ? undefined : e.chartTypeOverride, view: e.view === 'table' ? 'bar' : e.view }
+          ? {
+              ...e,
+              gradient: stops,
+              gradientDirection: action.direction,
+              gradientSpread: action.spread,
+              colorOverride: undefined,
+              seriesColors: undefined,
+              chartTypeOverride: e.chartTypeOverride === 'table' ? undefined : e.chartTypeOverride,
+              view: e.view === 'table' ? 'bar' : e.view,
+            }
           : e));
       } else if (action.type === 'set_palette' && action.palette?.length) {
         const pal = action.palette;
@@ -777,8 +911,8 @@ export default function App() {
     }));
     const activeWidgetsPayload = entries
       .filter(e => e.dashboardId === dashboardId)
-      .slice(0, 40)
-      .map(e => ({ id: e.id, title: e.title, metric_id: e.metric_id ?? e.id }));
+      .slice(-60)
+      .map(e => ({ id: e.id, title: e.title, metric_id: e.metric_id ?? e.id, tile_id: e.tile, as_of_date: e.as_of_date }));
 
     try {
       const result = await fetchJson<QueryResult>(customer.demo ? '/assistant/demo' : '/assistant/query', {
@@ -810,7 +944,16 @@ export default function App() {
           built.forEach(entry => {
             const prev = merged.get(entry.tile);
             merged.set(entry.tile, prev
-              ? { ...entry, colorOverride: prev.colorOverride, gradient: prev.gradient, seriesColors: prev.seriesColors, chartTypeOverride: entry.view ? undefined : prev.chartTypeOverride, displayOptions: prev.displayOptions }
+              ? {
+                  ...entry,
+                  colorOverride: prev.colorOverride,
+                  gradient: prev.gradient,
+                  gradientDirection: prev.gradientDirection,
+                  gradientSpread: prev.gradientSpread,
+                  seriesColors: prev.seriesColors,
+                  chartTypeOverride: entry.view ? undefined : prev.chartTypeOverride,
+                  displayOptions: prev.displayOptions,
+                }
               : entry);
           });
           return [...merged.values()];
@@ -987,9 +1130,11 @@ export default function App() {
               if (e.tile !== entry.tile) return e;
               return {
                 ...e,
-                colorOverride: patch.colorOverride === undefined ? e.colorOverride : (patch.colorOverride ?? undefined),
-                gradient: patch.colorOverride === undefined ? e.gradient : undefined,
-                seriesColors: patch.colorOverride === null ? undefined : e.seriesColors,
+                colorOverride: patch.gradient ? undefined : (patch.colorOverride === undefined ? e.colorOverride : (patch.colorOverride ?? undefined)),
+                gradient: patch.gradient !== undefined ? (patch.gradient ?? undefined) : (patch.colorOverride === undefined ? e.gradient : undefined),
+                gradientDirection: patch.gradientDirection !== undefined ? (patch.gradientDirection ?? undefined) : (patch.colorOverride !== undefined ? undefined : e.gradientDirection),
+                gradientSpread: patch.gradientSpread !== undefined ? (patch.gradientSpread ?? undefined) : (patch.colorOverride !== undefined ? undefined : e.gradientSpread),
+                seriesColors: (patch.colorOverride === null || patch.gradient) ? undefined : e.seriesColors,
                 chartTypeOverride: patch.chartTypeOverride === undefined ? e.chartTypeOverride : (patch.chartTypeOverride ?? undefined),
                 displayOptions: patch.displayOptions === undefined ? e.displayOptions : (patch.displayOptions ?? undefined),
               };
@@ -1306,7 +1451,7 @@ export default function App() {
                 className={'turn ' + (turn.actor === 'You' ? 'analyst' : 'assistant-turn')}
               >
                 <strong>{turn.actor}</strong>
-                <p>{turn.text}</p>
+                {turn.actor === 'Assistant' ? <AssistantAnswer text={turn.text} /> : <p>{turn.text}</p>}
               </article>
             ))}
 

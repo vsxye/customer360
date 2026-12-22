@@ -110,6 +110,26 @@ GRADIENT_PRESETS: dict[str, list[str]] = {
 GRADIENT_PRESETS_ALT = "|".join(sorted((re.escape(k) for k in GRADIENT_PRESETS), key=len, reverse=True))
 
 COLOR_NAMES_ALT = "|".join(sorted((re.escape(k) for k in COLOR_MAP), key=len, reverse=True))
+COMMAND_TYPOS = {
+    "gradiant": "gradient", "gradent": "gradient", "gredient": "gradient", "graident": "gradient",
+    "grdient": "gradient", "grdnt": "gradient", "gradint": "gradient", "gardient": "gradient", "grad": "gradient",
+    "chrat": "chart", "chrt": "chart", "wigdet": "widget", "widgit": "widget",
+    "horizonal": "horizontal", "horzontal": "horizontal", "verticle": "vertical", "diaganol": "diagonal",
+    "depsit": "deposit", "depsoit": "deposit", "desposit": "deposit", "diposit": "deposit",
+    "desposits": "deposits", "dep": "deposit", "inlfow": "inflow", "inflw": "inflow",
+    "inflws": "inflows", "inlfows": "inflows", "inflwos": "inflows", "outlfow": "outflow", "acount": "account",
+    "acounts": "accounts", "accnts": "accounts", "laon": "loan", "laons": "loans",
+    "balnce": "balance", "balnces": "balances", "balnc": "balance",
+    "reveuene": "revenue", "revnue": "revenue", "dormnt": "dormant", "brnches": "branches",
+    "grwth": "growth", "scoer": "score", "presciptive": "prescriptive",
+    "custmr": "customer", "custmer": "customer", "waht": "what", "wht": "what", "tenrue": "tenure",
+    "plz": "please", "pls": "please", "plse": "please", "shw": "show",
+}
+STYLE_TYPOS = {
+    "blu": "blue", "bluu": "blue", "gren": "green", "grean": "green", "yelow": "yellow",
+    "yellw": "yellow", "purpel": "purple", "pruple": "purple", "purpl": "purple",
+    "ornage": "orange", "organge": "orange", "turqoise": "turquoise", "magneta": "magenta",
+}
 RGB_RE = r"rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)"
 HSL_RE = r"hsla?\(\s*-?\d{1,5}\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)"
 COLOR_VALUE_RE = rf"(#(?:[0-9a-f]{{6}}|[0-9a-f]{{3}})\b|{RGB_RE}|{HSL_RE}|\b(?:{COLOR_NAMES_ALT})\b)"
@@ -143,6 +163,7 @@ TARGET_KEYWORDS: list[tuple[str, list[str]]] = [
     ("deposit trend", ["rm-deposit-trend", "hob-deposit-trend", "mkt-deposit-growth"]),
     ("deposit mix", ["mkt-deposit-mix"]),
     ("deposit growth", ["mkt-deposit-growth"]),
+    ("deposit inflow", ["agb-top-inflow", "agb-inflow-by-account-currency"]),
     ("branch deposit", ["agb-branch-deposits"]),
     ("deposit", ["c360-month-end", "mkt-deposit-mix", "mkt-deposit-growth", "agb-branch-deposits"]),
     ("account stat", ["rm-account-stats", "mkt-retail-status"]),
@@ -204,7 +225,20 @@ def _match_targets(text: str, active_widgets: list[dict[str, str]] | None = None
     if re.search(r"\b(all|every|everything|entire board|whole dashboard|all charts|all bars|all graphs|all widgets)\b", lower):
         return "all", []
 
-    # Check currently active custom/open widget titles first
+    # A spelled-out widget title takes precedence over related reports on the same board.
+    candidate = " ".join(re.findall(r"\w+", lower))
+    exact = []
+    for widget in active_widgets or []:
+        title = " ".join(re.findall(r"\w+", widget.get("title", "").casefold()))
+        target_id = widget.get("tile_id") or widget.get("id")
+        as_of = widget.get("as_of_date")
+        if target_id and title and f" {title} " in f" {candidate} ":
+            exact.append((len(title), bool(as_of and as_of in lower), target_id))
+    if exact:
+        _, _, target_id = max(reversed(exact), key=lambda match: match[:2])
+        return "widgets", [target_id]
+
+    # Then look for shorter references to an active custom widget.
     matched_custom: list[str] = []
     if active_widgets:
         for w in active_widgets:
@@ -227,6 +261,31 @@ def _match_targets(text: str, active_widgets: list[dict[str, str]] | None = None
         return "widgets", dedup
     # No specific widget named — apply to the most recent/active chart
     return "latest", []
+
+
+def _gradient_target(tail: str, active_widgets: list[dict[str, str]] | None) -> tuple[str, list[str], str]:
+    all_charts = re.match(
+        r"^(?:(?:to|on|for|across|along)\s+)?(?:the\s+)?"
+        r"(?:everything|entire board|whole dashboard|(?:all|every)\s+(?:charts?|bars?|graphs?|widgets?))\b"
+        r"(?:\s+(?:on|in)\s+(?:this|the current)\s+(?:board|dashboard|tab))?",
+        tail, re.I,
+    )
+    if all_charts:
+        return "all", [], tail[all_charts.end():].strip(" ,;")
+
+    explicit = re.match(
+        r"^(?:to|on|for|across|along)\s+(?:the\s+)?"
+        r'(?:"([^"]+)"|(.+?))(?=$|[;,!?]|\s+(?:and|then|also)\s+(?:show|open|add|set|sort|filter|apply|change|hide))',
+        tail, re.I,
+    )
+    if explicit:
+        target = explicit[1] or explicit[2].rstrip(".")
+        scope, ids = _match_targets(target, active_widgets)
+        if scope != "latest" or re.fullmatch(r"(?:it|this|latest chart|last widget)", target, re.I):
+            return scope, ids, tail[explicit.end():].strip(" ,;")
+        if explicit[1] or re.search(r"\b(?:chart|widget|graph|card)\b", target, re.I):
+            return "widgets", [], tail[explicit.end():].strip(" ,;")
+    return "latest", [], tail
 
 
 def _parse_single_clause(
@@ -626,33 +685,74 @@ def parse_ui_actions(
     ):
         return [], text, False
 
+    parts = re.split(r'("[^"]*"|#[0-9a-fA-F]+|\b(?:rgb|hsl)\([^)]*\))', text, flags=re.I)
+    normal = lambda chunk, words: re.sub(
+        r"\b[\w-]+\b", lambda match: words.get(match[0].casefold(), match[0]), chunk
+    )
+    text = "".join(part if idx % 2 else normal(part, COMMAND_TYPOS) for idx, part in enumerate(parts))
+    if re.search(r"\b(?:gradients?|blends?|fades?|colou?r|palette|tint)\b", text, re.I):
+        parts = re.split(r'("[^"]*"|#[0-9a-fA-F]+|\b(?:rgb|hsl)\([^)]*\))', text, flags=re.I)
+        text = "".join(part if idx % 2 else normal(part, STYLE_TYPOS) for idx, part in enumerate(parts))
+
     all_actions: list[dict[str, Any]] = []
+    style_text = re.sub(r'"[^"]*"', lambda match: " " * len(match[0]), text)
+    gradient_term = r"(?:gradients?|blends?|fades?|transitions?|colou?r\s+(?:ramps?|scales?))"
     grad_dir_match = re.search(
-        rf"\b(diagonal|horizontal|vertical)\s+(?:(?:{GRADIENT_PRESETS_ALT}|multi[\s-]?colou?r)\s+)?(?:gradient|blend|fade)\b",
-        text, re.I,
+        rf"\b(diagonal|horizontal|vertical)\s+(?:(?:{GRADIENT_PRESETS_ALT}|multi[\s-]?colou?r)\s+)?{gradient_term}\b",
+        style_text, re.I,
     )
     grad_dir = grad_dir_match.group(1).lower() if grad_dir_match else None
-    sep = r"(?:\s*(?:,\s*(?:and\s+|then\s+)?|\band\b|\bthen\b|\bto\b|\binto\b|\bthrough\b|\bvia\b|->|→|/|\|)\s*)"
-    gradient = re.search(
-        r"\b(?:gradient|blend|fade|transition|colou?r\s+ramp|colou?r\s+scale)\b"
-        r"(?:\s+(?:effect|fill|from|of|with|using|in|between|colors?|colours?))*\s*[:\-]?\s*"
-        + COLOR_VALUE_RE + rf"(?:{sep}" + COLOR_VALUE_RE + r")+",
-        text, re.I,
+    axis_phrase = r"\b(left\s*(?:-to-|to)\s*right|right\s*(?:-to-|to)\s*left|top\s*(?:-to-|to)\s*bottom|bottom\s*(?:-to-|to)\s*top)\b"
+    axis = re.search(axis_phrase, style_text, re.I)
+    direction_start = axis[0].lower() if axis else ""
+    reverse_gradient = direction_start.startswith(("right", "bottom"))
+    if axis and not grad_dir:
+        grad_dir = "horizontal" if direction_start.startswith(("left", "right")) else "vertical"
+    grad_spread: str | None = None
+    if re.search(r"\b(?:across|along|spanning)\s+(?:the\s+|all\s+)?(?:bars?|columns?|slices?|points?|rows?|series)\b", style_text, re.I):
+        grad_spread = "across"
+    elif re.search(r"\b(?:inside|within|per)\s+(?:each\s+|every\s+)?(?:bar|column|slice)\b", style_text, re.I):
+        grad_spread = "inside"
+
+    sep = (
+        r"(?:\s*(?:,\s*(?:and\s+|then\s+)?|\band\b|\bthen\b|-\s*(?:to|into|through)\s*-|"
+        r"\bto\b|\binto\b|\bthrough\b|\bvia\b|->|→|/|\||-(?!\d))\s*|\s+)"
     )
-    preset_gradient = None if gradient else re.search(
-        rf"\b({GRADIENT_PRESETS_ALT})\s+(?:gradient|colou?r\s+ramp|colou?r\s+scale|palette\s+gradient)\b",
-        text, re.I,
+    color_chain = COLOR_VALUE_RE + rf"(?:{sep}" + COLOR_VALUE_RE + r")+"
+    gradient_after = re.search(
+        rf"\b{gradient_term}\b"
+        r"(?:\s+(?:effect|fill|from|of|with|using|in|between|colors?|colours?))*\s*[:\-]?\s*"
+        + color_chain,
+        style_text, re.I,
+    )
+    gradient_before = None if gradient_after else re.search(
+        rf"(?:\bfrom\s+)?{color_chain}\s+(?:(?:diagonal|horizontal|vertical)\s+)?{gradient_term}\b",
+        style_text, re.I,
+    )
+    preset_gradient = None if (gradient_after or gradient_before) else re.search(
+        rf"\b({GRADIENT_PRESETS_ALT})\s+(?:{gradient_term}|palette\s+gradients?)\b",
+        style_text, re.I,
     )
     # Also support bare "color ... with red, orange, yellow, green" (3+ explicit colors without writing "gradient")
-    multi_color_list = None if (gradient or preset_gradient) else re.search(
+    multi_color_list = None if (gradient_after or gradient_before or preset_gradient) else re.search(
         r"\b(?:multi[\s-]?colou?r\s+(?:gradient|fill|blend|bars?|chart)|colou?rs?\s*[:\-]?)\s*"
         + COLOR_VALUE_RE + rf"(?:{sep}" + COLOR_VALUE_RE + r"){2,}",
-        text, re.I,
+        style_text, re.I,
     )
-    grad_match = gradient or preset_gradient or multi_color_list
+    # Support bare preset styling commands ("make it sunset", "use aurora colors", "apply ocean theme")
+    bare_preset = None if (gradient_after or gradient_before or preset_gradient or multi_color_list) else re.search(
+        rf"\b(?:use|apply|try|set|make(?:\s+it|\s+this|\s+all|\s+the\s+chart)?)\s+(?:the\s+|a\s+)?({GRADIENT_PRESETS_ALT})\b"
+        r"(?:\s+(?:theme|palette|colors?|colours?|style|fill|bars?|chart|look))?",
+        style_text, re.I,
+    )
+    gradient_word = re.search(rf"\b{gradient_term}\b", style_text, re.I)
+    displaced = None
+    if gradient_word and not (gradient_after or gradient_before or preset_gradient or multi_color_list or bare_preset):
+        displaced = re.search(color_chain, style_text, re.I)
+    grad_match = gradient_after or gradient_before or preset_gradient or multi_color_list or bare_preset or displaced
     if grad_match:
-        if preset_gradient:
-            preset_name = preset_gradient.group(1).lower()
+        if preset_gradient or bare_preset:
+            preset_name = (preset_gradient or bare_preset).group(1).lower()
             colors = list(GRADIENT_PRESETS[preset_name])
             label_text = f"Applied the {preset_name} {len(colors)}-color gradient"
         else:
@@ -661,14 +761,29 @@ def parse_ui_actions(
         if len(colors) >= 2:
             before = text[:grad_match.start()].strip()
             tail = text[grad_match.end():].strip()
+            colors = colors[:16]
+            if reverse_gradient:
+                colors.reverse()
+            before = re.sub(axis_phrase, "", before, flags=re.I).strip()
+            tail = re.sub(axis_phrase, "", tail, flags=re.I).strip()
+            if displaced:
+                before = re.sub(gradient_word.re, "", before, count=1).strip()
+                tail = re.sub(gradient_word.re, "", tail, count=1).strip()
             if not grad_dir:
                 tail_dir = re.match(r"^(?:\s*\(\s*)?(diagonal|horizontal|vertical)\b(?:\s*\))?", tail, re.I)
                 if tail_dir:
                     grad_dir = tail_dir.group(1).lower()
                     tail = tail[tail_dir.end():].strip()
+            # Detect target clause in `before` (e.g. "color the loan chart") OR `tail` (e.g. "to all charts" / "on the deposit chart").
+            tail = re.sub(
+                r"^(?:inside|within|per)\s+(?:each\s+|every\s+)?(?:bar|column|slice)\b[\s,;]*",
+                "", tail, flags=re.I,
+            )
+            scope, targets, tail = _gradient_target(tail, active_widgets)
             action_prefix = re.search(
                 r"(?:^|\band\s+|\bthen\s+|;\s*)"
-                r"(?:apply|use|make|give(?!\s+me\b)|set|paint|recolou?r|colou?r)\b[^;]*$",
+                r"(?:(?:please|could you|can you|can u)\s+)*"
+                r"(?:add(?=\s*(?:(?:a|an|the)\s*)?$)|apply|use|make|give(?!\s+me\b)|set|paint|brush|recolou?r|colou?r)\b[^;]*$",
                 before, re.I,
             )
             if action_prefix and re.match(
@@ -677,19 +792,27 @@ def parse_ui_actions(
             ):
                 action_prefix = None
             if action_prefix:
-                scope, targets = _match_targets(action_prefix[0], active_widgets)
+                prefix_text = action_prefix[0]
+                p_scope, p_targets = _match_targets(prefix_text, active_widgets)
+                if scope == "latest" and p_scope != "latest":
+                    scope, targets = p_scope, p_targets
                 before = before[:action_prefix.start()].strip(" ,;")
             else:
-                scope, targets = "latest", []
-                before = re.sub(r"\b(?:with|in|as|using)\s+(?:a\s+|an\s+)?$|\b(?:a|an|the)\s*$", "", before, flags=re.I)
+                before = re.sub(r"\b(?:with|in|as|using|from)\s+(?:a\s+|an\s+)?$|\b(?:a|an|the)\s*$", "", before, flags=re.I)
+            # Clean dangling connectors left behind by stripping the gradient phrase.
+            before = re.sub(r"\b(?:with|in|as|using|to|from)\s+(?:a\s+|an\s+|the\s+)?$|\b(?:a|an|the)\s*$", "", before, flags=re.I).strip(" ,;")
             action_obj: dict[str, Any] = {
                 "type": "set_gradient", "scope": scope, "target_ids": targets, "palette": colors[:16],
-                "label": label_text + (f" ({grad_dir})" if grad_dir else ""),
+                "label": label_text + (f" ({grad_dir})" if grad_dir else "") + (f" · {grad_spread}" if grad_spread else ""),
             }
             if grad_dir:
                 action_obj["direction"] = grad_dir
+            if grad_spread:
+                action_obj["spread"] = grad_spread
             all_actions.append(action_obj)
             text = f"{before.strip()} {tail}".strip()
+            if re.fullmatch(r"(?:[\s,.!?;-]|\b(?:please|kindly|now|thanks|can you|can u|do|do it)\b)*", text, re.I):
+                text = ""
 
     # Preserve commas in rgb()/rgba()/hsl()/hsla() and inside quoted filter values.
     parts = re.split(r'(\b(?:rgba?|hsla?)\([^)]*\)|"[^"]*")', text, flags=re.I)
@@ -715,6 +838,9 @@ def parse_ui_actions(
         if sig not in seen:
             seen.add(sig)
             unique_actions.append(action)
+
+    if not unique_actions:
+        return [], text, False
 
     # If a compound prompt like "show loans and color it red" has no target in the second clause,
     # leave scope="latest" so the frontend applies it to the newly returned widget immediately.
