@@ -9,12 +9,14 @@ import {
   LayoutGrid,
   Megaphone,
   MessageCircle,
+  Moon,
   Network,
   PanelLeft,
   PanelLeftClose,
   PanelRightClose,
   RotateCcw,
   ShieldCheck,
+  Sun,
   UsersRound,
 } from 'lucide-react';
 import rumangoWordmark from './assets/rumango-wordmark.png';
@@ -484,8 +486,9 @@ export default function App() {
   const [date, setDate] = useState(DEMO_DATE);
   const [lookupError, setLookupError] = useState('');
   const [lookingUp, setLookingUp] = useState(false);
-  const [chatOpen, setChatOpen] = useState(true);
-  const [navOpen, setNavOpen] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const [canvasActive, setCanvasActive] = useState(false);
   const [compact, setCompact] = useState(() => window.matchMedia(compactViewport).matches);
   const [prompt, setPrompt] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -497,7 +500,6 @@ export default function App() {
   const [positions, setPositions] = useState<Record<string, Pos>>({});
   const [reveal, setReveal] = useState<{ id: string } | null>(null);
   const [metrics, setMetrics] = useState<Metric[]>([]);
-  const [activeScopeLabel, setActiveScopeLabel] = useState('');
   const [chosenMetric, setChosenMetric] = useState('');
   const [filter, setFilter] = useState('');
   const [activity, setActivity] = useState<QueryResult['trace']>([]);
@@ -547,11 +549,9 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
     setMetrics([]);
-    setActiveScopeLabel('');
     void fetchJson<{ metrics: Metric[]; scope_label?: string }>('/dashboards/' + dashboardId + '/metrics', { signal: controller.signal })
       .then(data => {
         setMetrics(data.metrics);
-        if (data.scope_label) setActiveScopeLabel(data.scope_label);
       })
       .catch(() => {});
     return () => controller.abort();
@@ -619,8 +619,9 @@ export default function App() {
     setSizes({});
     setPositions({});
     setReveal(null);
-    setNavOpen(!compact);
-    setChatOpen(!compact);
+    setNavOpen(false);
+    setChatOpen(false);
+    setCanvasActive(false);
     setCustomer(nextCustomer);
   }
 
@@ -688,6 +689,9 @@ export default function App() {
     setPositions({});
     setIdentifier('');
     setProfileMenuOpen(false);
+    setCanvasActive(false);
+    setNavOpen(false);
+    setChatOpen(false);
     setCustomer(null);
   }
 
@@ -825,6 +829,7 @@ export default function App() {
   }
 
   function selectDashboard(id: DashboardId) {
+    setCanvasActive(true);
     if (compact && navOpen) hideNavigation();
     if (id === dashboardId) return;
     setDashboardId(id);
@@ -947,6 +952,7 @@ export default function App() {
       const newTiles = built.map(item => item.tile);
 
       if (built.length) {
+        setCanvasActive(true);
         setEntries(current => {
           const merged = new Map(current.map(entry => [entry.tile, entry]));
           built.forEach(entry => {
@@ -1025,6 +1031,15 @@ export default function App() {
   if (!customer) {
     return (
       <main className="gate">
+        <button
+          type="button"
+          className="icon-button floating-theme-gate"
+          aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+          onClick={() => setDark(v => !v)}
+        >
+          {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+        </button>
         <div className="gate-shell reveal-card">
           <aside className="gate-aside">
             <Brand variant="gate" />
@@ -1184,201 +1199,208 @@ export default function App() {
         />
       )}
 
-      {navOpen && (!compact || drawer === 'navigation') && (
-        <aside
-          id="dashboard-navigation"
-          className="rail"
-          role={compact ? 'dialog' : undefined}
-          aria-modal={compact || undefined}
-          aria-label="Dashboards"
-          onKeyDown={event => {
-            if (compact && event.key === 'Escape') hideNavigation();
-          }}
-        >
-          <div className="rail-head">
-            <Brand />
+      <aside
+        id="dashboard-navigation"
+        className="rail"
+        data-open={navOpen}
+        aria-hidden={!navOpen}
+        inert={!navOpen}
+        role={compact && navOpen ? 'dialog' : undefined}
+        aria-modal={(compact && navOpen) || undefined}
+        aria-label="Dashboards"
+        onKeyDown={event => {
+          if (event.key === 'Escape' && navOpen) hideNavigation();
+        }}
+      >
+        <div className="rail-head">
+          <Brand />
+          <button
+            type="button"
+            ref={closeNav}
+            className="icon-button quiet"
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+            onClick={hideNavigation}
+          >
+            <PanelLeftClose size={16} aria-hidden="true" />
+          </button>
+        </div>
+
+        <nav aria-label="Dashboards">
+          {([
+            ['customer', 'Customer'],
+            ['relationship-manager', 'RM Portfolio'],
+            ['bank', 'Bank-wide'],
+          ] as const).map(([scopeKey, heading]) => (
+            <div className="nav-group" key={scopeKey}>
+              <span className="nav-group-label">{heading}</span>
+              {DASHBOARD_LIST.filter(item => item.scope === scopeKey).map(item => {
+                const index = DASHBOARD_LIST.indexOf(item);
+                const Icon = DASHBOARD_ICONS[index] ?? LayoutGrid;
+                return (
+                  <button
+                    type="button"
+                    key={item.id}
+                    aria-current={canvasActive && item.id === dashboardId ? 'page' : undefined}
+                    onClick={() => selectDashboard(item.id)}
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    <span>{item.tabLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="rail-footer">
+          <div className="rail-status">
+            <span className={'status-dot ' + (!customer.demo && health.oracle ? 'live' : '')} />
+            <span>{customer.demo ? 'Demo snapshot' : health.oracle ? 'Oracle ADWHS' : 'Oracle offline'}</span>
+          </div>
+
+          <div className="profile-menu-wrap">
             <button
               type="button"
-              ref={closeNav}
-              className="icon-button quiet"
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar"
-              onClick={hideNavigation}
+              className="profile-trigger"
+              aria-expanded={profileMenuOpen}
+              onClick={() => setProfileMenuOpen(v => !v)}
             >
-              <PanelLeftClose size={16} aria-hidden="true" />
+              <span className="mini-avatar" aria-hidden="true">{analystInitials}</span>
+              <span className="profile-trigger-text">
+                <strong className="mono">CIF {customer.cif}</strong>
+                <small>{customer.demo ? 'Demo' : 'Live session'}</small>
+              </span>
             </button>
-          </div>
 
-          <nav aria-label="Dashboards">
-            {([
-              ['customer', 'Customer'],
-              ['relationship-manager', 'RM Portfolio'],
-              ['bank', 'Bank-wide'],
-            ] as const).map(([scopeKey, heading]) => (
-              <div className="nav-group" key={scopeKey}>
-                <span className="nav-group-label">{heading}</span>
-                {DASHBOARD_LIST.filter(item => item.scope === scopeKey).map(item => {
-                  const index = DASHBOARD_LIST.indexOf(item);
-                  const Icon = DASHBOARD_ICONS[index] ?? LayoutGrid;
-                  return (
+            {profileMenuOpen && (
+              <div className="settings-panel reveal-card" role="menu">
+                <div className="settings-group">
+                  <span className="settings-label">Appearance</span>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)} />
+                    Dark wave mode
+                  </label>
+                </div>
+                <div className="settings-group">
+                  <span className="settings-label">Accessibility</span>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={highContrast} onChange={e => setHighContrast(e.target.checked)} />
+                    High contrast
+                  </label>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={largeText} onChange={e => setLargeText(e.target.checked)} />
+                    Larger text
+                  </label>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={reducedMotion} onChange={e => setReducedMotion(e.target.checked)} />
+                    Reduce motion
+                  </label>
+                </div>
+                <div className="settings-actions">
+                  <button type="button" onClick={switchCustomer}>Switch customer</button>
+                  <div className="legal-links">
+                    <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('privacy'); }}>Privacy</button>
+                    <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('terms'); }}>Terms</button>
+                    <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('cookies'); }}>Cookies</button>
+                  </div>
+                  {session === 'signed-in' && (
                     <button
                       type="button"
-                      key={item.id}
-                      aria-current={item.id === dashboardId ? 'page' : undefined}
-                      onClick={() => selectDashboard(item.id)}
+                      onClick={() => {
+                        void fetchJson('/auth/logout', { method: 'POST' })
+                          .then(() => {
+                            switchCustomer();
+                            setSession('required');
+                          })
+                          .catch(err => setError(String(err)));
+                      }}
                     >
-                      <Icon size={15} aria-hidden="true" />
-                      <span>{item.tabLabel}</span>
+                      Sign out
                     </button>
-                  );
-                })}
-              </div>
-            ))}
-          </nav>
-
-          <div className="rail-footer">
-            <div className="rail-status">
-              <span className={'status-dot ' + (!customer.demo && health.oracle ? 'live' : '')} />
-              <span>{customer.demo ? 'Demo snapshot' : health.oracle ? 'Oracle ADWHS' : 'Oracle offline'}</span>
-            </div>
-
-            <div className="profile-menu-wrap">
-              <button
-                type="button"
-                className="profile-trigger"
-                aria-expanded={profileMenuOpen}
-                onClick={() => setProfileMenuOpen(v => !v)}
-              >
-                <span className="mini-avatar" aria-hidden="true">{analystInitials}</span>
-                <span className="profile-trigger-text">
-                  <strong className="mono">CIF {customer.cif}</strong>
-                  <small>{customer.demo ? 'Demo' : 'Live session'}</small>
-                </span>
-              </button>
-
-              {profileMenuOpen && (
-                <div className="settings-panel reveal-card" role="menu">
-                  <div className="settings-group">
-                    <span className="settings-label">Appearance</span>
-                    <label className="checkbox">
-                      <input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)} />
-                      Dark monochrome
-                    </label>
-                  </div>
-                  <div className="settings-group">
-                    <span className="settings-label">Accessibility</span>
-                    <label className="checkbox">
-                      <input type="checkbox" checked={highContrast} onChange={e => setHighContrast(e.target.checked)} />
-                      High contrast
-                    </label>
-                    <label className="checkbox">
-                      <input type="checkbox" checked={largeText} onChange={e => setLargeText(e.target.checked)} />
-                      Larger text
-                    </label>
-                    <label className="checkbox">
-                      <input type="checkbox" checked={reducedMotion} onChange={e => setReducedMotion(e.target.checked)} />
-                      Reduce motion
-                    </label>
-                  </div>
-                  <div className="settings-actions">
-                    <button type="button" onClick={switchCustomer}>Switch customer</button>
-                    <div className="legal-links">
-                      <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('privacy'); }}>Privacy</button>
-                      <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('terms'); }}>Terms</button>
-                      <button type="button" className="link-button" onClick={() => { setProfileMenuOpen(false); setLegalDoc('cookies'); }}>Cookies</button>
-                    </div>
-                    {session === 'signed-in' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void fetchJson('/auth/logout', { method: 'POST' })
-                            .then(() => {
-                              switchCustomer();
-                              setSession('required');
-                            })
-                            .catch(err => setError(String(err)));
-                        }}
-                      >
-                        Sign out
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
-        </aside>
-      )}
+        </div>
+      </aside>
 
       <main id="workspace" className="workspace" tabIndex={-1} inert={Boolean(drawer)}>
-        <div className="workspace-bar">
-          <div className="workspace-bar-left">
-            {(!navOpen || compact) && (
-              <>
-                <button
-                  type="button"
-                  ref={navToggle}
-                  className="icon-button quiet"
-                  aria-expanded={navOpen}
-                  aria-label="Show dashboards"
-                  onClick={() => {
-                    if (compact) setChatOpen(false);
-                    setNavOpen(true);
-                  }}
-                >
-                  <PanelLeft size={16} aria-hidden="true" />
-                </button>
-                <span className="topbar-brand">
-                  <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark compact-wordmark" />
-                  <span className="brand-divider" aria-hidden="true" />
-                  <span className="brand-product-inline">Customer360</span>
-                </span>
-              </>
-            )}
-            <h1>{dashboard.tabLabel}</h1>
-            <span className="scope-badge">{activeScopeLabel || dashboard.scopeLabel}</span>
+        {(!navOpen || compact) && (
+          <div className="floating-pill floating-left">
+            <button
+              type="button"
+              ref={navToggle}
+              className="icon-button quiet"
+              aria-expanded={navOpen}
+              aria-label="Show dashboards"
+              title="Show dashboards"
+              onClick={() => {
+                if (compact) setChatOpen(false);
+                setNavOpen(true);
+              }}
+            >
+              <PanelLeft size={16} aria-hidden="true" />
+            </button>
+            <span className="topbar-brand">
+              <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark compact-wordmark" />
+              <span className="brand-divider" aria-hidden="true" />
+              <span className="brand-product-inline">Customer360</span>
+            </span>
           </div>
+        )}
 
-          <div className="workspace-bar-right">
-            {entries.some(entry => entry.dashboardId === dashboardId) && (
-              <>
-                <label className="visually-hidden" htmlFor="ledger-filter">Filter widgets</label>
-                <input
-                  id="ledger-filter"
-                  type="search"
-                  placeholder="Find a widget"
-                  value={filter}
-                  onChange={event => setFilter(event.target.value)}
-                />
-                {hasCustomColors && (
-                  <button type="button" className="quiet" onClick={resetAllColors} title="Return charts to monochrome">
-                    <RotateCcw size={13} aria-hidden="true" />
-                    Mono
-                  </button>
-                )}
-                <button type="button" className="quiet" onClick={clearBoard}>
-                  Clear
+        <div className={'floating-pill floating-right ' + (chatOpen ? 'is-chat-open' : '')}>
+          {entries.some(entry => entry.dashboardId === dashboardId) && !chatOpen && (
+            <>
+              <label className="visually-hidden" htmlFor="ledger-filter">Filter widgets</label>
+              <input
+                id="ledger-filter"
+                type="search"
+                placeholder="Find a widget"
+                value={filter}
+                onChange={event => setFilter(event.target.value)}
+              />
+              {hasCustomColors && (
+                <button type="button" className="quiet" onClick={resetAllColors} title="Return charts to monochrome">
+                  <RotateCcw size={13} aria-hidden="true" />
+                  Mono
                 </button>
-              </>
-            )}
-
+              )}
+              <button type="button" className="quiet" onClick={clearBoard}>
+                Clear
+              </button>
+            </>
+          )}
+          {!chatOpen && (
+            <button
+              type="button"
+              className="icon-button quiet"
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={() => setDark(v => !v)}
+            >
+              {dark ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+            </button>
+          )}
+          {!chatOpen && (
             <button
               type="button"
               ref={dock}
-              className={'assistant-toggle ' + (chatOpen ? 'active' : '')}
+              className="assistant-toggle"
               aria-expanded={chatOpen}
-              aria-controls={chatOpen ? 'assistant-panel' : undefined}
-              onClick={chatOpen ? minimize : openAssistant}
+              onClick={openAssistant}
             >
               <MessageCircle size={14} aria-hidden="true" />
               <span>Assistant</span>
               {busy && <span className="assistant-pulse" aria-label="Working" />}
             </button>
-          </div>
+          )}
         </div>
 
         {(error || (!chatOpen && (busy || lastReply?.actor === 'Assistant'))) && (
-          <div className={'request-status ' + (error ? 'has-error' : '')} role="status">
+          <div className={'request-status floating-status ' + (error ? 'has-error' : '')} role="status">
             <p>{error || (busy ? 'Analyzing Oracle data…' : lastReply?.text)}</p>
             {!busy && !chatOpen && (
               <button type="button" className="quiet" onClick={openAssistant}>
@@ -1389,68 +1411,111 @@ export default function App() {
         )}
 
         {filter.trim() && !displayed.length && entries.some(entry => entry.dashboardId === dashboardId) && (
-          <p className="filter-empty" role="status">No widgets match this filter.</p>
+          <p className="filter-empty floating-filter-empty" role="status">No widgets match this filter.</p>
         )}
 
-        <WidgetBoard
-          key={customer.cif + customer.demo}
-          sizes={sizes}
-          positions={positions}
-          account={
-            <CustomerCard
-              key={customer.cif + customer.date}
-              customer={customer}
-              date={date}
-              masked={piiMasked}
-              onToggleMask={() => setPiiMasked(v => !v)}
-              onDateChange={setDate}
-              onDateApply={changeDate}
-              onSwitch={switchCustomer}
-            />
-          }
-          profileCard={
-            dashboardId === 'customer-360' ? (
-              <CustomerProfilePanel
-                key={'profile-' + customer.cif + customer.date}
+        {!canvasActive && !entries.some(entry => entry.dashboardId === dashboardId) ? (
+          <section className="blank-canvas" aria-label="Blank workspace">
+            <div className="blank-canvas-card reveal-card">
+              <div className="brand brand-gate">
+                <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
+                <span className="brand-divider" aria-hidden="true" />
+                <span className="brand-product-gate">Customer360</span>
+              </div>
+              <p className="blank-canvas-copy">
+                Choose a dashboard or ask the Assistant to bring live Oracle insights onto this canvas.
+              </p>
+              <div className="blank-canvas-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => {
+                    if (compact) setChatOpen(false);
+                    setNavOpen(true);
+                  }}
+                >
+                  <PanelLeft size={14} aria-hidden="true" />
+                  Dashboards
+                </button>
+                <button type="button" onClick={openAssistant}>
+                  <MessageCircle size={14} aria-hidden="true" />
+                  Ask Assistant
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <WidgetBoard
+            key={customer.cif + customer.demo}
+            sizes={sizes}
+            positions={positions}
+            account={
+              <CustomerCard
+                key={customer.cif + customer.date}
                 customer={customer}
+                date={date}
                 masked={piiMasked}
+                onToggleMask={() => setPiiMasked(v => !v)}
+                onDateChange={setDate}
+                onDateApply={changeDate}
+                onSwitch={switchCustomer}
               />
-            ) : undefined
-          }
-          tiles={tiles}
-          reveal={reveal}
-          onResize={(id, size) => setSizes(current => ({ ...current, [id]: size }))}
-          onMove={(id, pos) => setPositions(current => ({ ...current, [id]: pos }))}
-        />
+            }
+            profileCard={
+              dashboardId === 'customer-360' ? (
+                <CustomerProfilePanel
+                  key={'profile-' + customer.cif + customer.date}
+                  customer={customer}
+                  masked={piiMasked}
+                />
+              ) : undefined
+            }
+            tiles={tiles}
+            reveal={reveal}
+            onResize={(id, size) => setSizes(current => ({ ...current, [id]: size }))}
+            onMove={(id, pos) => setPositions(current => ({ ...current, [id]: pos }))}
+          />
+        )}
       </main>
 
-      {chatOpen && (
-        <aside
-          id="assistant-panel"
-          className="chat"
-          role={compact ? 'dialog' : undefined}
-          aria-modal={compact || undefined}
-          aria-labelledby="chat-title"
-          onKeyDown={event => {
-            if (compact && event.key === 'Escape') minimize();
-          }}
-        >
-          <header className="chat-head">
-            <div>
-              <h2 id="chat-title">Assistant</h2>
-              <p className="mono">{dashboard.tabLabel} · {customer.date}</p>
-            </div>
-            <button
-              type="button"
-              ref={closeChat}
-              className="icon-button quiet minimize"
-              aria-label="Hide assistant"
-              title="Hide assistant"
-              onClick={minimize}
-            >
-              <PanelRightClose size={16} aria-hidden="true" />
-            </button>
-          </header>
+      <aside
+        id="assistant-panel"
+        className="chat"
+        data-open={chatOpen}
+        aria-hidden={!chatOpen}
+        inert={!chatOpen}
+        role={compact && chatOpen ? 'dialog' : undefined}
+        aria-modal={(compact && chatOpen) || undefined}
+        aria-labelledby="chat-title"
+        onKeyDown={event => {
+          if (event.key === 'Escape' && chatOpen) minimize();
+        }}
+      >
+        <header className="chat-head">
+          <div>
+            <h2 id="chat-title">Assistant</h2>
+            <p className="mono">{dashboard.tabLabel} · {customer.date}</p>
+          </div>
+          <button
+            type="button"
+            className="icon-button quiet"
+            aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={() => setDark(v => !v)}
+          >
+            {dark ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            ref={closeChat}
+            className="icon-button quiet minimize"
+            aria-label="Hide assistant"
+            title="Hide assistant"
+            onClick={minimize}
+          >
+            <PanelRightClose size={16} aria-hidden="true" />
+          </button>
+        </header>
 
           <div ref={log} className="conversation" role="log" aria-label="Conversation" aria-live="polite">
             {!turns.length && (
@@ -1563,7 +1628,6 @@ export default function App() {
             </details>
           </div>
         </aside>
-      )}
 
       {legalDoc && <LegalModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
     </div>

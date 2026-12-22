@@ -9,6 +9,7 @@ type Box = Size & Pos;
 type Pointer = { id: number; x: number; y: number };
 
 const MARGIN = 20;
+const MARGIN_TOP = 68;
 const GAP = 14;
 const HOME: Camera = { x: 0, y: 0, zoom: 1 };
 const MIN_SIZE: Size = { width: 150, height: 150 };
@@ -60,7 +61,7 @@ function packBentoColumns(
   tiles.forEach((tile, index) => pin(tile.id, tileSizes[index]));
 
   const occupied = [...pinned.values()];
-  const place = (id: string, size: Size, xs: number[], startY = MARGIN): Box => {
+  const place = (id: string, size: Size, xs: number[], startY = MARGIN_TOP): Box => {
     const fixed = pinned.get(id);
     if (fixed) return fixed;
     let best: Box | undefined;
@@ -80,7 +81,7 @@ function packBentoColumns(
 
   const accountBox = place(ACCOUNT_ID, accountSize, [MARGIN]);
   const profileBox = hasProfile ? place(PROFILE_ID, profileSize, [profileX],
-    sideBySide ? MARGIN : accountBox.y + accountBox.height + GAP) : null;
+    sideBySide ? MARGIN_TOP : accountBox.y + accountBox.height + GAP) : null;
   const tileBoxes = tiles.map((tile, index) => {
     const size = tileSizes[index];
     const possibleXs = colXs.filter(x => x + size.width <= MARGIN + usable);
