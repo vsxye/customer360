@@ -124,15 +124,12 @@ function Brand({ variant = 'rail' }: { variant?: 'rail' | 'gate' }) {
     return (
       <div className="brand brand-gate">
         <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
-        <span className="brand-divider" aria-hidden="true" />
-        <span className="brand-product-gate">Customer360</span>
       </div>
     );
   }
   return (
     <div className="brand brand-rail">
       <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark" />
-      <span className="brand-product">Customer360</span>
     </div>
   );
 }
@@ -1490,8 +1487,6 @@ export default function App() {
             <div className="blank-canvas-card reveal-card glass-sheen">
               <div className="brand brand-gate">
                 <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
-                <span className="brand-divider" aria-hidden="true" />
-                <span className="brand-product-gate">Customer360</span>
               </div>
               <p className="blank-canvas-copy">
                 Choose a dashboard or ask the Assistant to bring live Oracle insights onto this canvas.

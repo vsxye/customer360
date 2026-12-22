@@ -79,8 +79,6 @@ export function AccountGate({
         <aside className="gate-brand">
           <div className="brand-logo brand-gate">
             <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
-            <span className="brand-divider" aria-hidden="true" />
-            <span className="brand-product-gate">Customer360</span>
           </div>
 
           <h1 id="gate-heading" className="gate-headline">Customer 360 &amp; Executive Suite</h1>
