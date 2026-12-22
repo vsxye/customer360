@@ -8,9 +8,9 @@ type Camera = { x: number; y: number; zoom: number };
 type Box = Size & Pos;
 type Pointer = { id: number; x: number; y: number };
 
-const MARGIN = 20;
-const MARGIN_TOP = 68;
-const GAP = 14;
+const MARGIN = 22;
+const MARGIN_TOP = 88;
+const GAP = 16;
 const HOME: Camera = { x: 0, y: 0, zoom: 1 };
 const MIN_SIZE: Size = { width: 150, height: 150 };
 const ACCOUNT_ID = '__account_card__';
@@ -47,7 +47,7 @@ function packBentoColumns(
   const pinned = new Map<string, Box>();
   const tileSizes = tiles.map((tile, index) => sizes[tile.id] ?? {
     width: tile.wide && columns > 1 ? 2 * colWidth + GAP : colWidth,
-    height: tile.height <= 265 ? 230 : index % 3 === 0 || tile.wide ? 400 : 310,
+    height: tile.height <= 265 ? 250 : index % 3 === 0 || tile.wide ? 435 : 340,
   });
   const accountSize = sizes[ACCOUNT_ID] ?? { width: colWidth, height: accountHeight };
   const sideBySide = usable >= 820 && accountSize.width + GAP + 500 <= usable;
