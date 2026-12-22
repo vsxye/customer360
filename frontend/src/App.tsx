@@ -1467,16 +1467,32 @@ export default function App() {
           </div>
         )}
 
-        {(error || (!chatOpen && (busy || lastReply?.actor === 'Assistant'))) && (
+        {(error || (!chatOpen && busy)) ? (
           <div className={'request-status floating-status ' + (error ? 'has-error' : '')} role="status">
-            <p>{error || (busy ? 'Analyzing Oracle data…' : lastReply?.text)}</p>
+            {error ? (
+              <p className="status-error-text">{error}</p>
+            ) : (
+              <span className="thinking-row">
+                <span>Analyzing Oracle data</span>
+                <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
+              </span>
+            )}
             {!busy && !chatOpen && (
               <button type="button" className="quiet" onClick={openAssistant}>
                 Open chat
               </button>
             )}
           </div>
-        )}
+        ) : (!chatOpen && lastReply?.actor === 'Assistant') ? (
+          <button
+            type="button"
+            className="open-chat-pill floating-status"
+            onClick={openAssistant}
+          >
+            <MessageCircle size={14} aria-hidden="true" />
+            <span>Open chat</span>
+          </button>
+        ) : null}
 
         {filter.trim() && !displayed.length && entries.some(entry => entry.dashboardId === dashboardId) && (
           <p className="filter-empty floating-filter-empty" role="status">No widgets match this filter.</p>
