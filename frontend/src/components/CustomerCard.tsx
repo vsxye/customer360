@@ -150,12 +150,13 @@ export function CustomerCard({
   return (
     <>
       <section className="compact-account" aria-labelledby="customer-name">
-        <div className="compact-account-top">
+        <div className="sc-ctx-head compact-account-head">
+          <span className="sc-eyebrow">CUSTOMER 360</span>
           <div className="compact-name-row">
             <h2 id="customer-name">{displayName}</h2>
             <button
               type="button"
-              className="icon-button quiet"
+              className="icon-button compact-switch-btn"
               onClick={onSwitch}
               aria-label="Switch customer"
               title="Switch customer"
@@ -164,15 +165,16 @@ export function CustomerCard({
             </button>
           </div>
           <div className="compact-meta">
-            <span>{segment}</span>
+            <span className="sc-pill">{segment}</span>
             {kycVerified && (
-              <span className="compact-verified">
-                <CheckCircle2 size={12} aria-hidden="true" /> Verified
+              <span className="sc-pill compact-verified-pill">
+                <CheckCircle2 size={11} aria-hidden="true" /> Verified
               </span>
             )}
           </div>
         </div>
 
+        <div className="compact-account-body">
         {/* Inner framed box matching wireframe: CIF, Acc Number (dropdown if multiple), Date */}
         <div className="compact-id-box">
           <div className="compact-id-row">
@@ -222,7 +224,7 @@ export function CustomerCard({
                 onChange={e => onDateChange(e.target.value)}
               />
               {!customer.demo && (
-                <button type="submit" disabled={!date || date === customer.date}>
+                <button type="submit" className="primary sc-btn" disabled={!date || date === customer.date}>
                   Apply
                 </button>
               )}
@@ -232,15 +234,15 @@ export function CustomerCard({
 
         {/* Compact live metrics strip right inside column 1 */}
         <div className="compact-mini-kpis">
-          <div>
+          <div className="navy">
             <span>Net</span>
             <strong className="mono">{formatCompact(netPosVal, true)}</strong>
           </div>
-          <div>
+          <div className="coral">
             <span>Deposits</span>
             <strong className="mono">{formatCompact(depositsVal)}</strong>
           </div>
-          <div>
+          <div className="indigo">
             <span>Loans</span>
             <strong className="mono">{formatCompact(loansVal)}</strong>
           </div>
@@ -254,6 +256,7 @@ export function CustomerCard({
             {masked ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
             {masked ? 'Reveal' : 'Mask'}
           </button>
+        </div>
         </div>
       </section>
 

@@ -240,19 +240,19 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
       : 'No channel rows on date';
 
   return (
-    <section className="profile-shell reveal-card" aria-label="Customer profile overview">
+    <section className="profile-shell sc-card reveal-card" aria-label="Customer profile overview">
       <div className="profile-banner">
         <div className="profile-identity">
           <div className="profile-avatar" aria-hidden="true">{initialsOf(displayName)}</div>
           <div className="profile-heading">
-            <span className="profile-kicker">Customer profile</span>
+            <span className="sc-eyebrow">CUSTOMER PROFILE</span>
             <h2>{displayName}</h2>
             <div className="profile-tags">
-              <span className="profile-tag mono">CIF {customer.cif}</span>
-              <span className="profile-tag">{segment}</span>
-              <span className="profile-tag">{branchName}</span>
-              <span className="profile-tag verified-tag">
-                <CheckCircle2 size={12} aria-hidden="true" />
+              <span className="sc-pill mono">CIF {customer.cif}</span>
+              <span className="sc-pill">{segment}</span>
+              <span className="sc-pill">{branchName}</span>
+              <span className="sc-pill verified-tag">
+                <CheckCircle2 size={11} aria-hidden="true" />
                 {kycVerified ? 'KYC Verified' : kycLabel}
               </span>
             </div>
@@ -293,8 +293,8 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
       ) : (
         <>
           <div className="profile-kpi-strip">
-            <div className="kpi-cell kpi-position">
-              <span className="kpi-label">Net position · Deposits vs loans</span>
+            <div className="kpi-cell kpi-position sc-tile-card navy">
+              <span className="kpi-label">NET POSITION · DEP VS LOANS</span>
               <strong className="kpi-value mono">{formatCompact(animNetPos, true)}</strong>
               <div className="ratio-bar" role="img" aria-label={`Deposits ${depositShare}%, Loans ${100 - depositShare}%`}>
                 <div className="ratio-fill" style={{ width: `${depositShare}%` }} />
@@ -304,31 +304,31 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
                 <span>Loans {formatCompact(loansVal)}</span>
               </div>
             </div>
-            <div className="kpi-cell">
-              <span className="kpi-label">Total revenue</span>
+            <div className="kpi-cell sc-tile-card coral">
+              <span className="kpi-label">TOTAL REVENUE</span>
               <strong className="kpi-value mono">{formatCompact(animRevenue)}</strong>
               <span className="kpi-sub">{revenueDetail}</span>
             </div>
-            <div className="kpi-cell">
-              <span className="kpi-label">Net interest</span>
+            <div className="kpi-cell sc-tile-card indigo">
+              <span className="kpi-label">NET INTEREST</span>
               <strong className="kpi-value mono">{formatCompact(animNetInt)}</strong>
               <span className="kpi-sub">earned less paid</span>
             </div>
-            <div className="kpi-cell">
-              <span className="kpi-label">Net cash flow {customer.date.slice(0, 4)}</span>
+            <div className="kpi-cell sc-tile-card emerald">
+              <span className="kpi-label">NET CASH FLOW {customer.date.slice(0, 4)}</span>
               <strong className="kpi-value mono">{formatCompact(animCash, true)}</strong>
               <span className="kpi-sub">{cashFlowDetail}</span>
             </div>
-            <div className="kpi-cell">
-              <span className="kpi-label">Digital · YTD</span>
+            <div className="kpi-cell sc-tile-card amber">
+              <span className="kpi-label">DIGITAL · YTD</span>
               <strong className="kpi-value mono">{formatCompact(animDigital)}</strong>
               <span className="kpi-sub">{digitalDetail}</span>
             </div>
           </div>
 
           <div className="profile-detail-grid">
-            <div className="detail-col">
-              <h3><Users size={13} aria-hidden="true" /> Relationship</h3>
+            <div className="detail-col sc-pane">
+              <h3><Users size={13} aria-hidden="true" /> RELATIONSHIP</h3>
               <dl>
                 <div><dt>Relationship manager</dt><dd>{rmName}</dd></div>
                 <div><dt>RM ID</dt><dd className="mono">{masked ? maskId(rmId) : rmId}</dd></div>
@@ -336,8 +336,8 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
                 <div><dt>Home branch</dt><dd>{branchName}</dd></div>
               </dl>
             </div>
-            <div className="detail-col">
-              <h3><Phone size={13} aria-hidden="true" /> Contact</h3>
+            <div className="detail-col sc-pane">
+              <h3><Phone size={13} aria-hidden="true" /> CONTACT</h3>
               <dl>
                 <div><dt>Mobile</dt><dd className="mono">{masked ? maskPhone(mobile) : (mobile ?? '—')}</dd></div>
                 <div><dt>Home telephone</dt><dd className="mono">{masked ? maskPhone(homeTel) : (homeTel ?? '—')}</dd></div>
@@ -345,8 +345,8 @@ export function CustomerProfilePanel({ customer, masked }: { customer: Customer;
                 <div><dt>Customer type</dt><dd>{custType}</dd></div>
               </dl>
             </div>
-            <div className="detail-col">
-              <h3><Shield size={13} aria-hidden="true" /> Identity</h3>
+            <div className="detail-col sc-pane">
+              <h3><Shield size={13} aria-hidden="true" /> IDENTITY</h3>
               <dl>
                 <div><dt>Gender · Age</dt><dd>{genderRaw}{age !== null ? ` · ${age}` : ''}</dd></div>
                 <div><dt>Date of birth</dt><dd>{masked ? '•• ••• ••••' : formatDateLabel(dobRaw)}</dd></div>
