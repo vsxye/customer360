@@ -918,7 +918,9 @@ export default function App() {
     setActivity([]);
     const label = submitted || ids.map(id => metrics.find(item => item.id === id)?.title ?? humanize(id)).join(', ');
     setTurns(current => [...current, { actor: 'You', text: label }]);
-    // Keep the Assistant panel open — never auto-minimize on submit.
+    // Gently slide both sidebars closed so the user watches widgets arrive on the full canvas.
+    setNavOpen(false);
+    setChatOpen(false);
 
     const historyPayload = turns.slice(-10).map(t => ({
       role: t.actor === 'You' ? 'user' : 'assistant',

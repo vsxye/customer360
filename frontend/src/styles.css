@@ -287,14 +287,14 @@ label { font-weight: 600; font-size: 0.8rem; }
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 320ms var(--ease-out), opacity 220ms ease, visibility 0s linear 320ms;
+  transition: transform 460ms var(--ease-out), opacity 300ms ease, visibility 0s linear 460ms;
 }
 .rail[data-open="true"] {
   transform: translateX(0);
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: transform 320ms var(--ease-out), opacity 220ms ease, visibility 0s linear 0s;
+  transition: transform 460ms var(--ease-out), opacity 300ms ease, visibility 0s linear 0s;
 }
 
 .rail-head {
@@ -461,14 +461,14 @@ label { font-weight: 600; font-size: 0.8rem; }
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 320ms var(--ease-out), opacity 220ms ease, visibility 0s linear 320ms;
+  transition: transform 440ms var(--ease-out), opacity 280ms ease, visibility 0s linear 440ms;
 }
 .slide-topbar.is-open {
   transform: translateY(0);
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: transform 380ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease, visibility 0s linear 0s;
+  transition: transform 480ms cubic-bezier(0.16, 1, 0.3, 1), opacity 280ms ease, visibility 0s linear 0s;
 }
 .slide-topbar-left,
 .slide-topbar-right {
@@ -1065,14 +1065,14 @@ label { font-weight: 600; font-size: 0.8rem; }
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: transform 320ms var(--ease-out), opacity 220ms ease, visibility 0s linear 320ms;
+  transition: transform 460ms var(--ease-out), opacity 300ms ease, visibility 0s linear 460ms;
 }
 .chat[data-open="true"] {
   transform: translateX(0);
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transition: transform 320ms var(--ease-out), opacity 220ms ease, visibility 0s linear 0s;
+  transition: transform 460ms var(--ease-out), opacity 300ms ease, visibility 0s linear 0s;
 }
 .chat-head {
   position: relative;
