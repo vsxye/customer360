@@ -152,6 +152,38 @@ function Test-OracleTcp([string]$Dsn) {
     return @{ Ok = $false; Target = '(unparsed DSN)' }
 }
 
+function Invoke-FrontendBuild($ProjectName, [string[]]$BuildOptions) {
+    $assetsDir = Join-Path $PSScriptRoot 'frontend\src\assets'
+    $hasReparse = $false
+    if (Test-Path -LiteralPath $assetsDir) {
+        $hasReparse = [bool](Get-ChildItem -LiteralPath $assetsDir -Recurse -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.Attributes -band [System.IO.FileAttributes]::ReparsePoint } |
+            Select-Object -First 1)
+    }
+    if (-not $hasReparse) {
+        try {
+            Invoke-Compose build @BuildOptions frontend
+            return
+        } catch {
+            Write-Host '[WARN] BuildKit frontend build failed; retrying with legacy builder...'
+        }
+    } else {
+        Write-Host '[INFO] OneDrive/reparse-point assets detected; building frontend with DOCKER_BUILDKIT=0.'
+    }
+    $prevBuildKit = $env:DOCKER_BUILDKIT
+    $env:DOCKER_BUILDKIT = '0'
+    try {
+        $imageTag = "${ProjectName}-frontend:latest"
+        $flags = @('-t', $imageTag)
+        if ($BuildOptions -contains '--pull') { $flags += '--pull' }
+        & docker build @flags (Join-Path $PSScriptRoot 'frontend')
+        if ($LASTEXITCODE -ne 0) { throw 'Frontend Docker build failed. Review the preceding output.' }
+    } finally {
+        if ($null -eq $prevBuildKit) { Remove-Item Env:DOCKER_BUILDKIT -ErrorAction SilentlyContinue }
+        else { $env:DOCKER_BUILDKIT = $prevBuildKit }
+    }
+}
+
 function Set-OracleCredentials($Config, [switch]$Force) {
     if ($SkipPrompt) { return $false }
     if (-not $Force -and $Config.ORACLE_USER -and $Config.ORACLE_PASSWORD -and $Config.ORACLE_DSN) { return $false }
@@ -176,7 +208,12 @@ function Set-OracleCredentials($Config, [switch]$Force) {
             ORACLE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
             ORACLE_DSN = $dsn
         }
-        $lines = @(Get-Content -LiteralPath $backendEnv -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
+        $existingLines = if (Test-Path -LiteralPath $backendEnv) {
+            @(Get-Content -LiteralPath $backendEnv -Encoding UTF8 | Where-Object { $_ -notmatch '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
+        } else {
+            @()
+        }
+        $lines = @($existingLines)
         foreach ($key in $settings.Keys) {
             $lines += "$key=$(Format-EnvValue $settings[$key])"
         }
@@ -302,15 +339,17 @@ try {
     Initialize-Models $config.services.backend.environment
 
     Write-Host 'Building the workbench and preparing the report catalog...'
-    $services = @('backend')
     if (-not $Local) {
         $configuredPort = ($config.services.frontend.ports | Where-Object { $_.target -eq 80 } | Select-Object -First 1).published
         $env:FRONTEND_PORT = [string](Get-FrontendPort $configuredPort)
-        $services += 'frontend'
     }
     $buildOptions = @()
     if ($Update) { $buildOptions = @('--pull') }
-    Invoke-Compose build @buildOptions @services
+    Invoke-Compose build @buildOptions backend
+    if (-not $Local) {
+        $projectName = if ($config.name) { ([string]$config.name).ToLowerInvariant() } else { (Split-Path -Leaf $PSScriptRoot).ToLowerInvariant() }
+        Invoke-FrontendBuild $projectName $buildOptions
+    }
     Invoke-Compose up -d --no-deps --wait --wait-timeout 90 backend
     Invoke-Compose exec -T backend uv run --no-sync alembic upgrade head
     $seedOptions = @('--force')
