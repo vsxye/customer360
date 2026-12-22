@@ -24,19 +24,22 @@ The updated Compose stack persists Keycloak in the `keycloak_data` volume. When 
 
 ## Quick Setup (Windows — Recommended)
 
-### Option 1: Single Setup & Launcher (`setup_and_run.bat` — Recommended)
-Double-click **`setup_and_run.bat`** (runs **`setup_and_run.ps1`** — transparent, AV-safe, no unsigned binary blocking). It automatically chooses the best mode:
-- **When Docker Desktop is running (default):** Runs the **entire stack in Docker** (`postgres` `:5433`, `redis` `:6379`, `keycloak` `:8082`, `backend` `:8002`, `frontend` `:3000` or `:3001` if `:3000` is occupied by Open WebUI) — zero host Python, `psycopg`, Node.js, or `npm` required (immune to Windows Application Control DLL blocks and outdated Node versions). Prompts for Oracle credentials if blank in `backend\.env`, runs Alembic + pgvector seed inside Docker, prints `/api/health`, and opens the browser.
-- **When Docker Desktop is stopped (or with `-Local`):** Runs local Python (`:8001`) + Vite (`:5173`), checks prerequisites (`Python 3.11+`, `uv`, `Node.js 18+`, `Ollama`), and offers optional `winget` installation.
+### Double-click `setup_and_run.bat`
+
+The launcher opens one workbench page at `http://localhost:3000`, or port `3001` if needed. It checks Docker, starts or installs Docker Desktop when needed, and builds the frontend and backend from the project lockfiles. It starts Postgres with pgvector, Redis and Keycloak, uses a running local Ollama or starts the Ollama container, and downloads missing configured models. It applies Alembic migrations and seeds the BGE-M3 report catalog before verifying the workbench through its API.
+
+Enter the approved read-only Oracle credentials and DBeaver DSN for live reports. Setup stores them in the local environment file. Press Enter at the username prompt to use demo mode on an unconfigured machine. First-time Docker Desktop installation may require Windows permissions, WSL setup or a restart. [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
 
 Flags:
 ```powershell
-.\setup_and_run.bat -CheckOnly   # Verify prerequisites only
-.\setup_and_run.bat -Local       # Force local Python (:8001) + Vite (:5173) dev mode
-.\setup_and_run.bat -SkipPrompt  # Skip interactive Oracle credential prompt
+.\setup_and_run.bat -CheckOnly   # Check Docker and Compose prerequisites
+.\setup_and_run.bat -Update      # Refresh declared container images and catalog embeddings
+.\setup_and_run.bat -Local       # Run Vite on :5173 with the same Docker backend
+.\setup_and_run.bat -SkipPrompt  # Use the existing Oracle configuration
+.\setup_and_run.bat -NoBrowser   # Complete setup and health checks without opening a tab
 ```
 
-Optional `.exe` source is included at `launcher\Customer360Setup.cs` if you want to compile and code-sign a binary locally:
+The optional executable also uses the same setup script. Compile it locally from the project directory.
 ```powershell
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:exe /out:Customer360Setup.exe launcher\Customer360Setup.cs
 ```
@@ -90,7 +93,7 @@ Docker serves the single workbench URL at **http://localhost:3000** (Nginx proxi
 ## Team / Manager Access & First-Time Sign-In
 
 1. **Get the repository**: Clone or download ZIP from `https://github.com/vsxye/customer360` (if private, invite the team member under **Settings → Collaborators** — never share GitHub passwords).
-2. **Run setup**: Double-click **`setup_and_run.bat`** (the single setup file). When Docker Desktop is running, it builds and starts the entire stack in Docker (`postgres` `:5433`, `redis` `:6379`, `keycloak` `26.8.4` on `:8082`, Waitress `backend` `:8002`, and `frontend` on **http://localhost:3000** — or `:3001` only if another app occupies `:3000`) with zero host Python, `psycopg`, or Node.js required. It creates `backend\.env`, prompts for Oracle credentials if blank, checks Ollama models (`qwen2.5:3b`, `qwen2.5:7b`, `bge-m3:latest`), runs Alembic + pgvector seed (`43 × 1024-dim` BGE-M3 embeddings), prints `/api/health`, and opens the browser. *(Pass `-Local` if you want local Python `:8001` + Vite `:5173`.)*
+2. **Run setup**. Double-click `setup_and_run.bat` and wait for the single workbench page to open.
 3. **Oracle live database credentials**:
    - **Never commit Oracle credentials to git.** Share `ORACLE_USER`, `ORACLE_PASSWORD`, and `ORACLE_DSN` securely out-of-band (or use a dedicated read-only account) and enter them into local `backend\.env`.
    - Requires network/VPN access to the Oracle host (`192.168.0.24:1521/OASDV`). Without Oracle access, click **Open demo** on the lookup page to explore with synthetic data.
@@ -101,7 +104,7 @@ Docker serves the single workbench URL at **http://localhost:3000** (Nginx proxi
    - Go to **Users → Add user** → enter a username/email → **Create**.
    - Open **Credentials → Set password** → toggle **Temporary** **OFF** → **Save**.
    - Open **Role mapping → Assign role** → switch **`Filter by clients`** to **`Filter by realm roles`** → select **`analyst`** (or `executive` / `rm` / `admin`) → **Assign**.
-   - Return to `http://localhost:3000` and click **Sign in** with that account.
+   - Return to the workbench opened by setup and click **Sign in** with that account.
    - *(Local dev option)* Set `AUTH_ENABLED=false` in local `backend\.env` and re-run `setup_and_run.bat` to bypass SSO during local testing.
 
 ## Testing & Verification
@@ -118,5 +121,5 @@ uv run python scripts/verify_banking_curriculum.py
 ## Notes
 
 - No credentials or `.env` files are stored in git.
-- **Windows Application Control (`psycopg` DLL blocked)**: If corporate policy blocks `psycopg-binary` on the host, `setup_and_run.bat` automatically switches to the Linux Docker backend container (`:8002`, full `psycopg3 + pgvector`), and `app/db/session.py` initializes Postgres lazily so the local Flask backend still boots cleanly if Docker isn't running.
+- The launcher runs Python and psycopg inside the Linux backend container. The optional `-Local` switch uses host Node.js only for Vite.
 - `backend/scripts/discover_core_schema.py` refreshes the read-only Oracle schema metadata snapshot (`backend/app/data/oracle_schema_snapshot.json`).

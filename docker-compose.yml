@@ -95,6 +95,7 @@ services:
 
   ollama:
     image: ollama/ollama:latest
+    restart: unless-stopped
     container_name: banking-ollama-qwen
     profiles: ["ai"]
     ports:

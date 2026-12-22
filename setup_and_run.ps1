@@ -1,408 +1,260 @@
-# Customer 360 - Single Unified Setup & Launcher
-# Usage:
-#   setup_and_run.bat                 -> Auto mode (Full Docker if Docker Desktop is running; local fallback otherwise)
-#   setup_and_run.bat -CheckOnly      -> Verify prerequisites without starting services
-#   setup_and_run.bat -Local          -> Force local Python (:8001) + Vite (:5173) dev mode
-#   setup_and_run.bat -SkipPrompt     -> Skip interactive Oracle credential prompt
+# Windows launcher for the Customer 360 workbench.
 param(
     [switch]$CheckOnly,
     [switch]$Local,
-    [switch]$SkipPrompt
+    [switch]$SkipPrompt,
+    [switch]$Update,
+    [switch]$NoBrowser
 )
 
-$ErrorActionPreference = "Continue"
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$BackendDir = Join-Path $Root "backend"
-$FrontendDir = Join-Path $Root "frontend"
-$EnvFile = Join-Path $BackendDir ".env"
-$EnvExample = Join-Path $Root ".env.example"
+$ErrorActionPreference = 'Stop'
+$rootEnv = Join-Path $PSScriptRoot '.env'
+$backendEnv = Join-Path $PSScriptRoot 'backend\.env'
 
-function Test-Cmd([string]$Name) {
-    return $null -ne (Get-Command $Name -ErrorAction SilentlyContinue)
+function Invoke-Compose {
+    & docker compose @args
+    if ($LASTEXITCODE -ne 0) { throw "Docker Compose $($args[0]) failed. Review the preceding output." }
 }
 
-function Test-HttpOk([string]$Url, [int]$TimeoutSec = 3) {
-    try {
-        $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction Stop
-        return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 500)
-    } catch {
-        return $false
-    }
+function Get-ComposeConfig {
+    $config = & docker compose config --format json 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'Compose could not read the project configuration. Check the Compose file and local .env syntax.' }
+    return ($config -join [Environment]::NewLine | ConvertFrom-Json)
 }
 
-function Get-NodeInfo {
-    $ver = ""
-    $major = 0
-    if (Test-Cmd "node") {
+function Wait-For([string]$Service, [scriptblock]$Probe, [int]$Timeout = 90) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($Timeout)
+    do {
         try {
-            $ver = (node -v 2>$null | Out-String).Trim()
-            if ($ver -match "^v(\d+)\.") { $major = [int]$Matches[1] }
-        } catch {
-            $major = 0
-        }
-    }
-    return @{ Version = $ver; Major = $major; Modern = ($major -ge 18) }
+            $result = & $Probe
+            if ($result) { return $result }
+        } catch {}
+        Start-Sleep -Seconds 2
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "$Service did not become ready. Check its service logs and run setup again."
 }
 
-function Save-EnvUtf8NoBom([string]$Path, [string[]]$Lines) {
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllLines($Path, $Lines, $utf8NoBom)
+function Install-Tool([string]$Id) {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        throw "WinGet is unavailable. Install $Id through your approved software channel, then run setup again."
+    }
+    & winget install --id $Id --exact --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity --no-upgrade
+    if ($LASTEXITCODE -ne 0) { throw "Installation of $Id failed. Review the WinGet output above." }
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' +
+        [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $env:Path
 }
 
-function Resolve-FrontendDockerPort {
-    $ourPorts = (docker ps --filter "name=^banking-react-workbench$" --format "{{.Ports}}" 2>$null | Out-String).Trim()
-    if ($ourPorts -match ":3000->") { return 3000 }
-    if ($ourPorts -match ":3001->") { return 3001 }
-    $port3000Busy = $null -ne (Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue)
-    if ($port3000Busy) {
-        Write-Host "[INFO] Port 3000 is in use by another app (e.g. Open WebUI); using port 3001."
-        return 3001
-    }
-    return 3000
-}
-
-function Check-OllamaModels([bool]$HasOllama) {
-    Write-Host "`nChecking Ollama models (qwen2.5:3b, qwen2.5:7b, bge-m3:latest)..."
-    if ($HasOllama -and (Test-HttpOk "http://127.0.0.1:11434/api/tags" 4)) {
-        try {
-            $tags = (Invoke-WebRequest -Uri "http://127.0.0.1:11434/api/tags" -UseBasicParsing -TimeoutSec 6).Content
-            if ($tags -notmatch "qwen2\.5:3b") { ollama pull qwen2.5:3b }
-            if ($tags -notmatch "qwen2\.5:7b") { ollama pull qwen2.5:7b }
-            if ($tags -notmatch "bge-m3") { ollama pull bge-m3:latest }
-            Write-Host "[OK] Ollama models checked."
-        } catch {
-            Write-Host "[WARN] Could not query Ollama tags right now; skipping model pull."
-        }
-    } else {
-        Write-Host "[WARN] Ollama not running on :11434. Start Ollama to enable Qwen & BGE embeddings."
-    }
-}
-
-Write-Host "============================================================"
-Write-Host "  Customer 360 Banking Intelligence - Setup & Launcher"
-Write-Host "============================================================"
-Write-Host "Project root: $Root`n"
-
-$hasPython = Test-Cmd "python"
-$hasUv = Test-Cmd "uv"
-$hasNode = Test-Cmd "node"
-$hasNpm = Test-Cmd "npm"
-$hasDocker = Test-Cmd "docker"
-$hasOllama = Test-Cmd "ollama"
-$hasWinget = Test-Cmd "winget"
-$dockerRunning = $false
-if ($hasDocker) {
-    docker info *> $null
-    $dockerRunning = ($LASTEXITCODE -eq 0)
-}
-$nodeInfo = Get-NodeInfo
-$ollamaUp = Test-HttpOk "http://127.0.0.1:11434/api/tags" 2
-
-Write-Host ("  [{0}] Docker CLI" -f ($(if ($hasDocker) { "OK" } else { "MISSING" })))
-Write-Host ("  [{0}] Docker Desktop engine" -f ($(if ($dockerRunning) { "OK" } else { "STOPPED" })))
-Write-Host ("  [{0}] Python 3.11+" -f ($(if ($hasPython) { "OK" } else { "MISSING" })))
-Write-Host ("  [{0}] uv package manager" -f ($(if ($hasUv) { "OK" } else { "MISSING" })))
-if ($nodeInfo.Modern) {
-    Write-Host ("  [OK] Node.js {0} (>= 18)" -f $nodeInfo.Version)
-} elseif ($hasNode) {
-    Write-Host ("  [OUTDATED] Node.js {0} (Vite 6 needs >= 18; Docker mode avoids this)" -f $nodeInfo.Version)
-} else {
-    Write-Host "  [MISSING] Node.js 18+"
-}
-Write-Host ("  [{0}] npm" -f ($(if ($hasNpm) { "OK" } else { "MISSING" })))
-Write-Host ("  [{0}] Ollama CLI" -f ($(if ($hasOllama) { "OK" } else { "MISSING" })))
-Write-Host ("  [{0}] Ollama service (:11434)" -f ($(if ($ollamaUp) { "OK" } else { "STOPPED" })))
-Write-Host ("  [{0}] winget installer" -f ($(if ($hasWinget) { "OK" } else { "OPTIONAL" })))
-
-if ($CheckOnly) {
-    Write-Host "`nCheck-only mode completed."
-    if ($dockerRunning -or ($hasPython -and $nodeInfo.Modern -and $hasNpm)) { exit 0 } else { exit 1 }
-}
-
-# Ensure backend\.env exists (UTF-8 without BOM) and prompt for Oracle credentials if blank
-if (-not (Test-Path $EnvFile) -and (Test-Path $EnvExample)) {
-    Copy-Item $EnvExample $EnvFile
-    Write-Host "`n[INFO] Created backend\.env from .env.example."
-}
-
-if ((Test-Path $EnvFile) -and (-not $SkipPrompt)) {
-    $envLines = Get-Content $EnvFile
-    $hasOracleUser = ($envLines | Where-Object { $_ -match "^ORACLE_USER=.+" }).Count -gt 0
-    if (-not $hasOracleUser) {
-        Write-Host "`n[INFO] Oracle credentials are not set yet in: $EnvFile"
-        $oUser = Read-Host "       Enter ORACLE_USER now (or press Enter to skip and use Demo mode)"
-        if ($oUser) {
-            $oPassSec = Read-Host "       Enter ORACLE_PASSWORD" -AsSecureString
-            $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($oPassSec)
-            $oPass = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr)
-            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-            $oDsn = Read-Host "       Enter ORACLE_DSN [192.168.0.24:1521/OASDV]"
-            if (-not $oDsn) { $oDsn = "192.168.0.24:1521/OASDV" }
-            $updated = $envLines | ForEach-Object {
-                if ($_ -match "^ORACLE_USER=") { "ORACLE_USER=$oUser" }
-                elseif ($_ -match "^ORACLE_PASSWORD=") { "ORACLE_PASSWORD=$oPass" }
-                elseif ($_ -match "^ORACLE_DSN=") { "ORACLE_DSN=$oDsn" }
-                else { $_ }
-            }
-            Save-EnvUtf8NoBom $EnvFile $updated
-            $oPass = ""
-            Write-Host "       [OK] Saved Oracle settings locally to backend\.env (never pushed to git)."
-        }
-    }
-}
-
-# ---------------------------------------------------------------------------
-# PATH A (Default when Docker Desktop is running): Full Docker Mode
-# Avoids Windows psycopg DLL blocks, outdated host Node.js, and missing Python/uv.
-# ---------------------------------------------------------------------------
-if ($dockerRunning -and (-not $Local)) {
-    Write-Host "`n[MODE] Full Docker Mode (zero host Python/psycopg/Node issues)."
-    Write-Host "       (Pass -Local to run Python on :8001 + Vite on :5173 instead.)"
-
-    Check-OllamaModels $hasOllama
-
-    $frontendPort = Resolve-FrontendDockerPort
-    $env:FRONTEND_PORT = "$frontendPort"
-
-    Push-Location $Root
-
-    Write-Host "`n[1/4] Starting Postgres (pgvector), Redis, and Keycloak..."
-    docker compose up -d postgres redis keycloak
-    if ($LASTEXITCODE -ne 0) {
-        Pop-Location
-        Write-Host "[ERROR] Failed to start Postgres/Redis/Keycloak containers."
-        exit 1
-    }
-
-    Write-Host -NoNewline "Waiting for Postgres readiness"
-    $pgReady = $false
-    for ($i = 0; $i -lt 30; $i++) {
-        docker compose exec -T postgres pg_isready -U banking -d banking_ai *> $null
-        if ($LASTEXITCODE -eq 0) { $pgReady = $true; break }
-        Write-Host -NoNewline "."
-        Start-Sleep -Seconds 1
-    }
-    Write-Host ""
-    if (-not $pgReady) {
-        Pop-Location
-        Write-Host "[ERROR] Postgres did not become ready in time. Check: docker logs banking-postgres-pgvector"
-        exit 1
-    }
-
-    Write-Host "`n[2/4] Building & starting backend container (banking-flask-langgraph -> :8002)..."
-    docker compose up -d --build --wait backend
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "[ERROR] Backend container failed to build or become healthy."
-        Write-Host "        If you are behind a corporate SSL proxy/firewall, check the build error above."
-        Write-Host "        Logs: docker logs --tail 60 banking-flask-langgraph"
-        Pop-Location
-        exit 1
-    }
-
-    Write-Host "Running database migrations (alembic) inside Docker backend..."
-    docker compose exec -T backend uv run --no-sync alembic upgrade head
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "[WARN] Alembic returned a non-zero exit code; check backend logs."
-    }
-
-    Write-Host "Checking pgvector widget catalog (43 approved reports) inside Docker backend..."
-    docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog --force
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "[WARN] Catalog seed skipped (start Ollama with bge-m3:latest if you need semantic search)."
-    }
-
-    Write-Host "`n[3/4] Building & starting frontend container (banking-react-workbench -> :$frontendPort)..."
-    docker compose up -d --build frontend
-    if ($LASTEXITCODE -ne 0) {
-        Pop-Location
-        Write-Host "[ERROR] Frontend container failed to build or start."
-        exit 1
-    }
-
-    Pop-Location
-
-    Write-Host "`n[4/4] Verifying live API health (http://localhost:$frontendPort/api/health)..."
+function Test-Docker {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return $false }
     try {
-        $healthJson = (Invoke-WebRequest -Uri "http://localhost:$frontendPort/api/health" -UseBasicParsing -TimeoutSec 10).Content
-        Write-Host "[OK] Backend health response:"
-        Write-Host $healthJson
-    } catch {
-        Write-Host "[WARN] Could not reach http://localhost:$frontendPort/api/health: $_"
+        $engine = & docker info --format '{{.OSType}}' 2>$null
+        return $LASTEXITCODE -eq 0 -and $engine -eq 'linux'
+    } catch { return $false }
+}
+
+function Start-Docker {
+    if (Test-Docker) { return }
+    $locations = @(
+        (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\Docker Desktop.exe')
+    )
+    $desktop = $locations | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $desktop -and -not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        Install-Tool 'Docker.DockerDesktop'
+        $desktop = $locations | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     }
-
-    $frontendUrl = "http://localhost:$frontendPort"
-    Write-Host "`nCustomer 360 is running!"
-    Write-Host "  App UI (single link): $frontendUrl"
-    Write-Host "  API Health:           $frontendUrl/api/health"
-    Write-Host "  Keycloak Admin:       http://localhost:8082/admin"
-    Write-Host "  (Do NOT open :6379 Redis or :5433 Postgres in a browser.)"
-    Start-Process $frontendUrl
-    exit 0
-}
-
-# ---------------------------------------------------------------------------
-# PATH B (-Local flag, or when Docker Desktop is not running): Local Dev Mode
-# ---------------------------------------------------------------------------
-Write-Host "`n[MODE] Local Dev Mode."
-if (-not $dockerRunning) {
-    Write-Host "[INFO] Docker Desktop is not running. Start Docker Desktop for one-step containerized setup (recommended)."
-}
-
-if ($hasWinget -and (-not $hasPython -or -not $nodeInfo.Modern -or -not $hasDocker -or -not $hasOllama)) {
-    $ans = Read-Host "`nSome prerequisites are missing or outdated. Install/update via winget? [y/N]"
-    if ($ans -match "^(y|yes)$") {
-        if (-not $hasPython) { winget install -e --id Python.Python.3.12 --accept-source-agreements --accept-package-agreements }
-        if (-not $nodeInfo.Modern) { winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements }
-        if (-not $hasDocker) { winget install -e --id Docker.DockerDesktop --accept-source-agreements --accept-package-agreements }
-        if (-not $hasOllama) { winget install -e --id Ollama.Ollama --accept-source-agreements --accept-package-agreements }
-        $hasPython = Test-Cmd "python"
-        $hasNode = Test-Cmd "node"
-        $hasNpm = Test-Cmd "npm"
-        $hasDocker = Test-Cmd "docker"
-        $hasOllama = Test-Cmd "ollama"
-        $nodeInfo = Get-NodeInfo
+    if (-not $desktop) { throw 'Start the Docker Linux engine or finish initial Docker Desktop setup, then run this launcher again.' }
+    if (-not (Get-Process -Name 'Docker Desktop' -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath $desktop -WindowStyle Hidden
     }
+    try { $null = Wait-For 'Docker Desktop Linux engine' { Test-Docker } 150 }
+    catch { throw 'Complete any Docker Desktop or WSL setup shown by Windows, then run this launcher again.' }
 }
 
-Write-Host "`n[1/5] Syncing Python backend dependencies..."
-Push-Location $BackendDir
-if ($hasUv) {
-    uv sync
-} elseif ($hasPython) {
-    if (-not (Test-Path ".venv\Scripts\python.exe")) { python -m venv .venv }
-    .\.venv\Scripts\python.exe -m pip install --upgrade pip
-    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-} else {
-    Pop-Location
-    Write-Host "[ERROR] Either start Docker Desktop (recommended) or install Python 3.11+."
-    exit 1
-}
-Pop-Location
-
-Write-Host "`n[2/5] Installing frontend Node dependencies..."
-if ($nodeInfo.Modern -and $hasNpm) {
-    Push-Location $FrontendDir
-    npm install
-    Pop-Location
-} else {
-    Write-Host "[WARN] Local Node.js ($($nodeInfo.Version)) is missing or older than v18 (Vite 6 requires Node 18+)."
-    Write-Host "       Start Docker Desktop and re-run setup_and_run.bat, or upgrade Node via: winget upgrade OpenJS.NodeJS.LTS"
+function Test-LocalNode {
+    return (Get-Command node -ErrorAction SilentlyContinue) -and
+        (Get-Command npm.cmd -ErrorAction SilentlyContinue) -and
+        ([int](& node -p 'process.versions.node.split(".")[0]') -ge 22)
 }
 
-Check-OllamaModels $hasOllama
-
-# Test whether psycopg binary loads cleanly on this machine
-$pyExe = if ($hasUv) { "uv" } elseif (Test-Path (Join-Path $BackendDir ".venv\Scripts\python.exe")) { Join-Path $BackendDir ".venv\Scripts\python.exe" } else { "python" }
-$psycopgOk = $false
-Push-Location $BackendDir
-try {
-    if ($hasUv) {
-        uv run --no-sync python -c "import psycopg" *> $null
-    } else {
-        & $pyExe -c "import psycopg" *> $null
-    }
-    $psycopgOk = ($LASTEXITCODE -eq 0)
-} catch {
-    $psycopgOk = $false
-}
-Pop-Location
-if (-not $psycopgOk) {
-    Write-Host "[WARN] Local psycopg DLL could not load (often blocked by Windows Application Control)."
-    Write-Host "       Start Docker Desktop and re-run setup_and_run.bat without -Local for full Docker mode."
-}
-
-$useDockerBackend = $false
-$useDockerFrontend = $false
-$frontendPort = 5173
-Write-Host "`n[4/5] Starting Postgres (pgvector), Redis, and Keycloak..."
-if ($dockerRunning) {
-    Push-Location $Root
-    docker compose up -d postgres redis keycloak
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host -NoNewline "Waiting for Postgres readiness"
-        for ($i = 0; $i -lt 30; $i++) {
-            docker compose exec -T postgres pg_isready -U banking -d banking_ai *> $null
-            if ($LASTEXITCODE -eq 0) { break }
-            Write-Host -NoNewline "."
-            Start-Sleep -Seconds 1
-        }
-        Write-Host ""
-        if (-not $psycopgOk -or -not $nodeInfo.Modern) {
-            Write-Host "[INFO] Switching backend to Docker container to bypass local DLL/Node issues..."
-            docker compose up -d --build --wait backend
-            if ($LASTEXITCODE -eq 0) {
-                $useDockerBackend = $true
-                docker compose exec -T backend uv run --no-sync alembic upgrade head
-                docker compose exec -T backend uv run --no-sync python -m app.db.seed_catalog --force
-            }
-        } else {
-            Push-Location $BackendDir
-            Write-Host "Running database migrations (alembic)..."
-            if ($hasUv) {
-                uv run alembic upgrade head
-                Write-Host "Checking pgvector widget catalog..."
-                uv run python -m app.db.seed_catalog
-            } else {
-                .\.venv\Scripts\python.exe -m alembic upgrade head
-                Write-Host "Checking pgvector widget catalog..."
-                .\.venv\Scripts\python.exe -m app.db.seed_catalog
-            }
-            Pop-Location
-        }
-        if (-not $nodeInfo.Modern -and $useDockerBackend) {
-            $frontendPort = Resolve-FrontendDockerPort
-            $env:FRONTEND_PORT = "$frontendPort"
-            Write-Host "[INFO] Switching frontend to Docker container (http://localhost:$frontendPort)..."
-            docker compose up -d --build frontend
-            if ($LASTEXITCODE -eq 0) { $useDockerFrontend = $true }
-        }
-    }
-    Pop-Location
-} else {
-    Write-Host "[WARN] Docker Desktop is not running; pgvector, Redis, and Keycloak will be unavailable."
-}
-
-$backendPort = if ($useDockerBackend) { 8002 } else { 8001 }
-$frontendUrl = "http://localhost:$frontendPort"
-Write-Host "`n[5/5] Launching Customer 360 backend (:$backendPort) and frontend (:$frontendPort)..."
-if (-not $useDockerBackend) {
-    $backendStart = if ($hasUv) { "title Customer 360 Backend (:8001) && uv run python -m app.main" } else { "title Customer 360 Backend (:8001) && .venv\Scripts\python.exe -m app.main" }
-    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", $backendStart -WorkingDirectory $BackendDir
-} else {
-    Write-Host "[OK] Backend is running inside Docker container banking-flask-langgraph (:$backendPort)."
-}
-if ($useDockerFrontend) {
-    Write-Host "[OK] Frontend is running inside Docker container banking-react-workbench ($frontendUrl)."
-} elseif ($nodeInfo.Modern -and $hasNpm) {
-    $feCmd = if ($useDockerBackend) {
-        'title Customer 360 Frontend (:5173) && set "VITE_API_PROXY_TARGET=http://127.0.0.1:8002" && npm run dev'
-    } else {
-        "title Customer 360 Frontend (:5173) && npm run dev"
-    }
-    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", $feCmd -WorkingDirectory $FrontendDir
-} else {
-    Write-Host "[ERROR] Need either Docker Desktop running or local Node.js 18+ to serve the frontend."
-    exit 1
-}
-
-Write-Host -NoNewline "Waiting for API health check"
-$healthy = $false
-for ($i = 0; $i -lt 25; $i++) {
-    if (Test-HttpOk "http://127.0.0.1:$backendPort/api/health" 2) {
-        $healthy = $true
-        break
-    }
-    Write-Host -NoNewline "."
-    Start-Sleep -Seconds 1
-}
-Write-Host ""
-if ($healthy) {
-    Write-Host "[OK] Backend API is live on http://127.0.0.1:$backendPort"
+function Get-FrontendPort {
     try {
-        Write-Host (Invoke-WebRequest -Uri "http://127.0.0.1:$backendPort/api/health" -UseBasicParsing -TimeoutSec 5).Content
+        $published = & docker compose port frontend 80 2>$null
+        if ($LASTEXITCODE -eq 0 -and $published -match ':(3000|3001)$') { return [int]$Matches[1] }
     } catch {}
-} else {
-    Write-Host "[INFO] Backend is still starting; check the Backend terminal window."
+    foreach ($port in 3000, 3001) {
+        if (-not (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)) { return $port }
+    }
+    throw 'Ports 3000 and 3001 are in use. Free one of the registered workbench ports and run setup again.'
 }
-Start-Process $frontendUrl
-Write-Host "`nCustomer 360 launched! Open $frontendUrl in your browser."
+
+function Set-OracleCredentials($Config) {
+    if ($SkipPrompt -or ($Config.ORACLE_USER -and $Config.ORACLE_PASSWORD -and $Config.ORACLE_DSN)) { return }
+    $user = Read-Host 'Oracle read-only username (press Enter for demo mode)'
+    if (-not $user) { return }
+    $secret = Read-Host 'Oracle password' -AsSecureString
+    if (-not $secret.Length) { throw 'Enter an Oracle password to configure live reporting.' }
+    $dsn = Read-Host 'Oracle DSN from DBeaver (host:port/service_name, Enter keeps the current DSN)'
+    if (-not $dsn) { $dsn = $Config.ORACLE_DSN }
+    if (-not $dsn) { throw 'Enter the Oracle DSN from DBeaver to configure live reporting.' }
+
+    # The root environment file overrides backend/.env in Compose.
+    $path = if (Test-Path -LiteralPath $rootEnv) { $rootEnv } else { $backendEnv }
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+    try {
+        $settings = [ordered]@{
+            ORACLE_USER = $user
+            ORACLE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+            ORACLE_DSN = $dsn
+        }
+        $lines = @(Get-Content -LiteralPath $path | Where-Object { $_ -notmatch '^\s*(?:export\s+)?ORACLE_(USER|PASSWORD|DSN)\s*=' })
+        foreach ($key in $settings.Keys) {
+            $lines += "$key='" + $settings[$key].Replace("'", "\'") + "'"
+        }
+        [System.IO.File]::WriteAllLines($path, [string[]]$lines, (New-Object System.Text.UTF8Encoding($false)))
+    } finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
+    }
+    Write-Host 'Oracle configuration saved locally.'
+}
+
+function Initialize-Models($Config) {
+    $localLlm = $Config.LLM_BASE_URL -in @('http://host.docker.internal:11434/v1', 'http://ollama:11434/v1')
+    $localEmbed = $Config.EMBEDDING_BASE_URL -in @('http://host.docker.internal:11434/api/embed', 'http://ollama:11434/api/embed')
+    if (-not ($localLlm -or $localEmbed)) { return }
+
+    $base = 'http://127.0.0.1:11434'
+    $managed = & docker compose ps --status running --quiet ollama
+    try { $tags = Invoke-RestMethod "$base/api/tags" -TimeoutSec 3 } catch { $tags = $null }
+
+    if (-not $tags -or $managed) {
+        if ($Update) { Invoke-Compose pull ollama }
+        Invoke-Compose up -d ollama
+        if ($localLlm) { $env:LLM_BASE_URL = 'http://ollama:11434/v1' }
+        if ($localEmbed) { $env:EMBEDDING_BASE_URL = 'http://ollama:11434/api/embed' }
+        $tags = Wait-For 'Ollama' { Invoke-RestMethod "$base/api/tags" -TimeoutSec 3 }
+    } else {
+        if ($Config.LLM_BASE_URL -eq 'http://ollama:11434/v1') { $env:LLM_BASE_URL = 'http://host.docker.internal:11434/v1' }
+        if ($Config.EMBEDDING_BASE_URL -eq 'http://ollama:11434/api/embed') { $env:EMBEDDING_BASE_URL = 'http://host.docker.internal:11434/api/embed' }
+    }
+    $required = @()
+    if ($localLlm) { $required += $Config.LLM_MODEL, $Config.LLM_ANSWER_MODEL }
+    if ($localEmbed) { $required += $Config.EMBEDDING_MODEL }
+    $installed = @($tags.models | ForEach-Object { $_.name })
+    foreach ($model in ($required | Where-Object { $_ } | Select-Object -Unique)) {
+        $tag = if ($model -match ':[^/]+$') { $model } else { $model + ':latest' }
+        if ($tag -notin $installed) {
+            Write-Host "Downloading Ollama model $tag..."
+            $body = @{ model = $tag; stream = $false } | ConvertTo-Json -Compress
+            $pull = Invoke-RestMethod "$base/api/pull" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 3600
+            if ($pull.status -ne 'success') { throw "Ollama did not install $tag." }
+        }
+    }
+}
+
+$mutex = New-Object System.Threading.Mutex($false, 'Local\Customer360Setup')
+$acquired = $false
+Push-Location $PSScriptRoot
+try {
+    try { $acquired = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $acquired = $true }
+    if (-not $acquired) { throw 'Customer 360 setup is already running.' }
+    Write-Host 'Customer 360 setup'
+    if ($CheckOnly) {
+        if (-not (Test-Docker)) { throw 'Docker Linux engine is required. Run setup without -CheckOnly to start or install it.' }
+        if ($Local -and (-not (Test-LocalNode))) { throw 'Local Vite mode requires Node.js 22 and npm.' }
+        Invoke-Compose config --quiet
+        Write-Host 'Docker and Compose prerequisites passed.'
+        exit 0
+    }
+
+    Start-Docker
+    if ($Local -and (-not (Test-LocalNode))) {
+        Install-Tool 'OpenJS.NodeJS.LTS'
+        if (-not (Test-LocalNode)) { throw 'Local Vite mode requires Node.js 22 or newer and npm. Reopen the launcher after Node.js setup.' }
+    }
+    if (-not (Test-Path -LiteralPath $backendEnv)) {
+        $template = Get-Content -LiteralPath '.env.example' | ForEach-Object { $_ -replace '^AUTH_ENABLED=false$', 'AUTH_ENABLED=true' }
+        [System.IO.File]::WriteAllLines($backendEnv, [string[]]$template, (New-Object System.Text.UTF8Encoding($false)))
+    }
+    $config = Get-ComposeConfig
+    Set-OracleCredentials $config.services.backend.environment
+    $config = Get-ComposeConfig
+
+    $existingRealm = & docker compose ps --all --quiet keycloak
+    if ($existingRealm) {
+        $mounts = & docker inspect $existingRealm --format '{{json .Mounts}}' | ConvertFrom-Json
+        if (-not ($mounts | Where-Object { $_.Destination -eq '/opt/keycloak/data' })) {
+            throw 'Keycloak still uses legacy unpersisted storage. Back up and migrate its data as described in the README before updating.'
+        }
+    }
+
+    Write-Host 'Starting Postgres, Redis, Keycloak, and the model service...'
+    if ($Update) { Invoke-Compose pull postgres redis keycloak }
+    Invoke-Compose up -d --wait --wait-timeout 120 postgres redis keycloak
+    $issuer = $config.services.keycloak.environment.KC_HOSTNAME.TrimEnd('/')
+    $null = Wait-For 'Keycloak banking realm' {
+        (Invoke-RestMethod "$issuer/realms/banking/.well-known/openid-configuration" -TimeoutSec 4).authorization_endpoint
+    }
+    Initialize-Models $config.services.backend.environment
+
+    Write-Host 'Building the workbench and preparing the report catalog...'
+    $services = @('backend')
+    if (-not $Local) {
+        $env:FRONTEND_PORT = [string](Get-FrontendPort)
+        $services += 'frontend'
+    }
+    $buildOptions = @()
+    if ($Update) { $buildOptions = @('--pull') }
+    Invoke-Compose build @buildOptions @services
+    Invoke-Compose up -d --no-deps --wait --wait-timeout 90 backend
+    Invoke-Compose exec -T backend uv run --no-sync alembic upgrade head
+    $seedOptions = @()
+    if ($Update) { $seedOptions = @('--force') }
+    Invoke-Compose exec -T backend uv run --no-sync python -m app.db.seed_catalog @seedOptions
+
+    if ($Local) {
+        $appUrl = 'http://localhost:5173'
+        if (-not (Get-NetTCPConnection -State Listen -LocalPort 5173 -ErrorAction SilentlyContinue)) {
+            Push-Location (Join-Path $PSScriptRoot 'frontend')
+            try {
+                & npm.cmd ci
+                if ($LASTEXITCODE -ne 0) { throw 'Installing Vite dependencies failed.' }
+                $env:VITE_API_PROXY_TARGET = 'http://127.0.0.1:8002'
+                Start-Process -FilePath 'npm.cmd' -ArgumentList 'run', 'dev', '--', '--strictPort' -WindowStyle Hidden
+            } finally { Pop-Location }
+        }
+    } else {
+        Invoke-Compose up -d --no-deps --wait --wait-timeout 90 frontend
+        $appUrl = "http://localhost:$env:FRONTEND_PORT"
+    }
+
+    Write-Host 'Verifying the workbench, API, models, and database connections...'
+    $null = Wait-For 'Workbench page' {
+        (Invoke-WebRequest $appUrl -UseBasicParsing -TimeoutSec 5).Content -match '<title>Customer 360'
+    }
+    $health = Wait-For 'Workbench API' { Invoke-RestMethod "$appUrl/api/health" -TimeoutSec 10 }
+    if ($health.status -ne 'ok' -or $health.services.postgres -notlike 'connected*' -or $health.services.redis -ne 'connected') {
+        throw 'The workbench API did not confirm that Postgres and Redis are connected.'
+    }
+    $null = Wait-For 'Qwen and BGE-M3' {
+        $status = Invoke-RestMethod "$appUrl/api/health/model" -TimeoutSec 16
+        $status.llm -like 'online*' -and $status.embedding -like 'online*'
+    } 40
+    if ($health.services.oracle -eq 'not configured') {
+        Write-Host 'Demo mode is available. Approved Oracle credentials enable live reports.'
+    } elseif ($health.services.oracle -notlike 'connected*') {
+        throw 'Oracle is configured but the connection check failed. Check the Oracle credentials, DSN, and network or VPN connection.'
+    } else {
+        Write-Host 'Live Oracle connection verified.'
+    }
+
+    Write-Host "Customer 360 is ready at $appUrl"
+    if (-not $NoBrowser) { Start-Process $appUrl }
+} catch {
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+} finally {
+    Pop-Location
+    if ($acquired) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+}
