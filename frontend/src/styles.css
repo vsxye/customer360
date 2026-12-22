@@ -337,10 +337,11 @@ label { font-weight: 600; font-size: 0.8rem; }
   font-size: 0.68rem; font-weight: 600; color: var(--muted); white-space: nowrap;
 }
 .rail nav button {
+  position: relative;
   min-width: 0;
   min-height: 2.3rem;
   justify-content: flex-start;
-  padding-inline: 0.65rem;
+  padding-inline: 0.72rem;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
@@ -358,14 +359,27 @@ label { font-weight: 600; font-size: 0.8rem; }
 .rail[data-open="true"] .nav-group:nth-child(3) button:nth-of-type(5) { animation-delay: 175ms; }
 .rail[data-open="true"] .nav-group:nth-child(3) button:nth-of-type(6) { animation-delay: 200ms; }
 :root[data-theme="dark"] .rail nav button { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); color: rgba(250, 250, 250, 0.86); }
-:root[data-theme="dark"] .rail nav button:hover { background: rgba(255, 255, 255, 0.12); color: #fafafa; }
-:root[data-theme="dark"] .rail nav button[aria-current="page"] { text-shadow: none; }
-.rail nav button:hover { background: var(--panel); color: var(--ink); }
-.rail nav button[aria-current="page"] {
+:root[data-theme="dark"] .rail nav button:not([aria-current="page"]):hover { background: rgba(255, 255, 255, 0.12); color: #fafafa; }
+.rail nav button:not([aria-current="page"]):hover { background: var(--panel); color: var(--ink); }
+.rail nav button[aria-current="page"],
+.rail nav button[aria-current="page"]:hover,
+:root[data-theme="dark"] .rail nav button[aria-current="page"],
+:root[data-theme="dark"] .rail nav button[aria-current="page"]:hover {
   background: var(--solid);
   color: var(--solid-ink);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--brand-accent);
+  text-shadow: none;
+  padding-left: 0.92rem;
+}
+.rail nav button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0.34rem;
+  top: 24%;
+  bottom: 24%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--brand-accent);
 }
 
 .rail-footer { border-top: 1px solid var(--line); padding: 0.6rem; display: grid; gap: 0.45rem; }
