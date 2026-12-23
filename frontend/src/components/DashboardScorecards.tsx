@@ -277,7 +277,7 @@ export function DashboardContextCard({
     ? filters.currency
     : (creditCurrencies[0] ?? 'MWK');
 
-  const loadedFeeds = Object.values(datasets).filter(d => d.source === 'oracle-thin').length;
+  const loadedFeeds = Object.values(datasets).filter(d => d.source === 'oracle-thin' || d.source === 'postgres-snapshot').length;
   const totalRows = Object.values(datasets).reduce((acc, d) => acc + (d.rows?.length ?? 0), 0);
 
   return (

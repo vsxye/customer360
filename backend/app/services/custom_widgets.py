@@ -6,6 +6,8 @@ import hashlib
 import operator
 import re
 
+from app.services.reporting_store import REPORT_SOURCES
+
 DIMENSIONS = {
     "branch": ("branch_code", "branch_name"),
     "currency": ("currency", "ccy_code"),
@@ -139,8 +141,10 @@ TOOL_SCHEMA_COLUMNS: dict[str, set[str]] = {
     "CFO_BRANCH_PROFIT": {"branch_code", "branch_name"},
     "RM_ACCOUNT_STATUS": {"account_status"},
     "RM_ALL_PERFORMANCE": {"rm_name"},
+    "RM_BEST_BY_BRANCH": {"branch_code", "branch_name", "rm_name"},
     "RM_LOAN_REPAYMENT": {"month_start"},
     "CUSTOMER_LOAN_REPAYMENT": {"month_start", "currency"},
+    "CUSTOMER_CREDIT_HISTORY": {"exec_date", "currency"},
     "HOB_NET_INTEREST": {"business_segment"},
     "HOB_ACTIVE_LOAN_REPAYMENTS": {"month_start", "currency"},
 }
@@ -269,7 +273,7 @@ def customize_datasets(prompt: str, datasets: dict) -> tuple[list[dict], list[st
     }
     for wid, source in datasets.items():
         rows = source.get("rows", [])
-        if not source.get("source") in {"oracle-thin", "partial"}:
+        if source.get("source") not in (REPORT_SOURCES | {"partial"}):
             continue
         columns = {key for row in rows for key in row}
         known_columns = columns or TOOL_SCHEMA_COLUMNS.get(source.get("tool", ""), set())

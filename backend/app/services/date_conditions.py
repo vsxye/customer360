@@ -233,7 +233,7 @@ def filter_datasets_by_date_condition(datasets: dict, cond: DateCondition) -> di
             **data,
             "rows": kept,
             "message": note or data.get("message") or (
-                f"No returned rows match the requested date condition." if not kept else None
+                "No returned rows match the requested date condition." if not kept else None
             ),
         }
     return out

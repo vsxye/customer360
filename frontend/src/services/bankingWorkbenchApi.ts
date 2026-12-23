@@ -10,7 +10,8 @@ export type Dataset = {
   description?: string;
   scope?: string;
   as_of_date: string;
-  source: 'oracle-thin' | 'demo' | 'unavailable' | 'unsupported' | 'partial';
+  source: 'oracle-thin' | 'postgres-snapshot' | 'demo' | 'unavailable' | 'unsupported' | 'partial';
+  snapshot_at?: string | null;
   rows: Record<string, Cell>[];
   row_limit?: number;
   primary_measure?: string | null;
@@ -66,6 +67,7 @@ export type DashboardMetricsResponse = {
 };
 
 export type QueryResult = {
+  credit_assessment?: CreditAssessment | null;
   widget_ids: string[];
   summary: string;
   mode?: string;
@@ -76,6 +78,23 @@ export type QueryResult = {
   custom_widgets?: Dataset[];
   as_of_date: string;
   trace: { node: string; status: string; detail: string }[];
+};
+
+export type CreditAssessment = {
+  status: string;
+  source_mode: 'HYPOTHETICAL' | 'LIVE_EVIDENCE' | 'LOCAL_SNAPSHOT' | 'UNAVAILABLE';
+  policy_id: string;
+  policy_version: string;
+  policy_mode: string;
+  currency: string;
+  as_of_date: string;
+  inputs: Record<string, number>;
+  flags: string[];
+  missing_fields?: string[];
+  evidence: { source: string; records: number; as_of_date: string | null; verified: boolean; observations?: Record<string, Cell>[] }[];
+  human_review_required: true;
+  loan_approval: null;
+  [key: string]: unknown;
 };
 
 export type CustomerSummaryResponse = {

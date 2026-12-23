@@ -9,9 +9,11 @@ from statistics import median
 from typing import Any
 
 from app.config import settings
+from app.services.banking_metrics import METRICS
+from app.services.custom_widgets import RANK_KEYS
 from app.services.decision_support import GROWTH_REQUEST, OFFER_REQUEST, offer_review
 from app.services.model_service import generate_with_qwen
-from app.services.banking_metrics import METRICS
+from app.services.reporting_store import REPORT_SOURCES
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS
 
 LABEL_COLUMNS = (
@@ -22,6 +24,7 @@ LABEL_COLUMNS = (
 QUANTITY_COUNTS = {
     "transactions", "transaction_count", "account_count", "loan_accounts",
     "loans_financed", "new_customers", "count", "customers", "npl_loans",
+    "no_of_missed_schdl", "branch_rank", "deposit_customers",
 }
 TAGS = ("[FACT_A]", "[FACT_B]", "[FACT_C]", "[FACT_D]")
 NEUTRAL_WORDS = {
@@ -41,6 +44,8 @@ def _quantity(key: str, value: Any, row: dict[str, Any]) -> str:
     if not isinstance(value, (int, float)):
         return str(value)
     amount = f"{value:,.2f}" if isinstance(value, float) else f"{value:,}"
+    if key in {'od_days', 'days_past_due'}:
+        return amount + ' days'
     if key.endswith("_pct") or "percent" in key or "ratio" in key or row.get("unit") == "%":
         return amount + "%"
     if key.endswith("_lcy") or row.get("unit") == "LCY":
@@ -178,7 +183,39 @@ def _fact(dataset: dict[str, Any], prompt: str) -> str:
         reason = dataset.get("message")
         if reason:
             return f"{title}: {reason}"
+        if tool == "RM_BEST_BY_BRANCH":
+            return f"No eligible RM deposit balances were returned for {as_of}. A branch winner cannot be established from this result."
         return f"The {title.lower()} report returned no rows as of {as_of}."
+
+    if tool == "RM_BEST_BY_BRANCH":
+        branches = {row.get('branch_code') for row in rows}
+        leaders = '; '.join(
+            f"{row.get('branch_name') or row['branch_code']} ({row['branch_code']}): {row['rm_name']} "
+            f"— {float(row['deposit_balance_lcy']):,.2f} LCY"
+            for row in rows[:8]
+        )
+        coverage = dataset.get('message') or ''
+        return (
+            f"Ranked by deposit balance in local currency as of {as_of}, using each deposit account's recorded branch. "
+            f"The result contains {len(rows)} leading RM entries across {len(branches)} branches, including tied leaders. "
+            f"{leaders}. "
+            + ('Additional branches are shown in the widget. ' if len(rows) > 8 else '')
+            + 'The branch leaderboard widget contains the full returned table. The pooled Retail bucket and ambiguous RM assignments are excluded. '
+            + 'This ranks deposits, not overall RM performance. '
+            + coverage
+        ).strip()
+
+    if tool == 'CUSTOMER_CREDIT_HISTORY':
+        days = [row['od_days'] for row in rows if type(row.get('od_days')) in (int, float) and isfinite(row['od_days'])]
+        dates = sorted(str(row['exec_date'])[:10] for row in rows if row.get('exec_date'))
+        period = f" from {dates[0]} to {dates[-1]}" if dates else ''
+        overdue = sum(day > 0 for day in days)
+        unknown = len(rows) - len(days)
+        return (f"The bank loan-history report returned {len(rows)} snapshot observations{period}: {overdue} with positive days overdue, "
+                f"{unknown} with unknown overdue days" + (f", and maximum recorded overdue days of {max(days):g}. " if days else '. ')
+                + 'Repeated observations can refer to the same loan. These are historical snapshots, not a count of missed instalments or a complete credit bureau history. '
+                + 'The separate repayment widget shows recorded posted payments for the reporting range. Zero overdue observations do not prove an unbroken on-time repayment record. '
+                + (dataset.get('message') or ''))
 
     if tool in {"CUSTOMER_PROFILE", "CUSTOMER_PROFILE_FCUBS"}:
         return _profile_fact(rows[0], as_of, prompt)
@@ -408,9 +445,9 @@ def conversational_reply(
 def _pick_measure_and_label(rows: list[dict[str, Any]], dataset: dict[str, Any]) -> tuple[str | None, str | None]:
     if not rows:
         return None, None
-    preferred = dataset.get("primary_measure")
+    preferred = dataset.get("primary_measure") or RANK_KEYS.get(dataset.get('tool'))
     sample = rows[0]
-    if preferred and all(type(r.get(preferred)) in (int, float) for r in rows[:20] if r.get(preferred) is not None):
+    if preferred and any(type(r.get(preferred)) in (int, float) and isfinite(r[preferred]) for r in rows):
         measure = preferred
     else:
         measure = next(
@@ -428,7 +465,10 @@ def _pick_measure_and_label(rows: list[dict[str, Any]], dataset: dict[str, Any])
 def _entity_label(row: dict[str, Any], label_key: str | None) -> str:
     if not label_key or row.get(label_key) is None:
         return "top row"
-    return str(row[label_key]).split("T00:00:00")[0]
+    label = str(row[label_key]).split("T00:00:00")[0]
+    if label_key == 'rm_name' and (row.get('branch_name') or row.get('branch_code')):
+        label += ' / ' + str(row.get('branch_name') or row['branch_code'])
+    return label
 
 
 def _measure_values(dataset: dict) -> tuple[str | None, str | None, list[tuple[dict, float]]]:
@@ -443,10 +483,10 @@ def _measure_values(dataset: dict) -> tuple[str | None, str | None, list[tuple[d
 
 
 def _comparable(measure: str, pairs: list[tuple[dict, float]]) -> bool:
-    if measure.endswith(("_lcy", "_pct")) or measure in QUANTITY_COUNTS:
+    if measure.endswith(("_lcy", "_pct")) or measure in QUANTITY_COUNTS or measure in {'od_days', 'days_past_due'}:
         return True
     units = {row.get("currency") or row.get("ccy_code") or row.get("unit") for row, _ in pairs}
-    return len(units) <= 1
+    return len(units) == 1 and None not in units and '' not in units
 
 
 def _descriptive_analysis(prompt: str, datasets: dict[str, dict[str, Any]]) -> str:
@@ -458,15 +498,25 @@ def _descriptive_analysis(prompt: str, datasets: dict[str, dict[str, Any]]) -> s
         note, _ = offer_review(datasets)
         return "Descriptive analysis. " + note
 
-    available = [data for data in datasets.values() if data.get("source") in {"oracle-thin", "partial"} and data.get("rows")]
-    for dataset in available[:2]:
+    available = [data for data in datasets.values() if data.get("source") in (REPORT_SOURCES | {"partial"}) and data.get("rows")]
+    for dataset in available:
+        evidence_note = (
+            f"{dataset['title']} — as of {dataset.get('as_of_date', 'date unknown')}; "
+            f"source {dataset.get('source', 'unknown')}; {len(dataset['rows'])} returned rows. "
+        )
+        if dataset.get('description'):
+            evidence_note += dataset['description'] + ' '
+        if dataset.get('source') == 'partial' or (dataset.get('row_limit') and len(dataset['rows']) >= dataset['row_limit']):
+            evidence_note += 'Coverage may be incomplete; comparisons apply only to returned records. '
         measure, label, pairs = _measure_values(dataset)
         if not measure or len(pairs) < 2:
             title = dataset["title"]
-            notes.append(f"{title} provides a snapshot. Compare it with equivalent earlier reports before drawing a trend.")
+            notes.append(evidence_note + f"{title} provides a snapshot. Compare it with equivalent earlier reports before drawing a trend.")
+            if measure and len(pairs) < len(dataset['rows']):
+                notes[-1] += f" Only {len(pairs)} rows have a finite value for {_label(measure)}; missing values were not replaced with zero."
             continue
         if not _comparable(measure, pairs):
-            notes.append(f"{dataset['title']} contains different units or currencies. Assess each separately or filter to one.")
+            notes.append(evidence_note + f"{dataset['title']} contains different units or currencies. Assess each separately or filter to one.")
             continue
         ordered = sorted(pairs, key=lambda item: item[1])
         low, low_value = ordered[0]
@@ -475,7 +525,7 @@ def _descriptive_analysis(prompt: str, datasets: dict[str, dict[str, Any]]) -> s
         title = dataset["title"]
         low_label = f" ({_entity_label(low, label)})" if label else ""
         high_label = f" ({_entity_label(high, label)})" if label else ""
-        part = (f"Across {len(values)} returned observations in {title}, {_label(measure)} ranges "
+        part = evidence_note + (f"Across {len(values)} returned observations in {title}, {_label(measure)} ranges "
                 f"from {_quantity(measure, low_value, low)}{low_label} to {_quantity(measure, high_value, high)}{high_label}, "
                 f"with a median of {_quantity(measure, median(values), high)}.")
         periods = next((key for key in ("month_start", "exec_date", "report_date", "transaction_date", "calendar_date")
@@ -489,6 +539,9 @@ def _descriptive_analysis(prompt: str, datasets: dict[str, dict[str, Any]]) -> s
             if measure.endswith("_pct"):
                 formatted_delta = f"{later - earlier:+.2f} percentage points"
             part += f" From {first[periods][:10]} to {last[periods][:10]}, the change was {formatted_delta}."
+            if not measure.endswith('_pct'):
+                part += (f" This is {(later - earlier) / earlier * 100:+.2f}% relative to the first value." if earlier > 0 else
+                         ' Percentage change is not reported because the first value is non-positive.')
         elif dataset.get("tool") in {
             "AGENCY_TOP_INFLOW_BRANCHES", "AGENCY_BRANCH_DEPOSIT_RANK", "MARKETING_DORMANT_BY_BRANCH",
         } and sum(values) > 0 and all(value >= 0 for value in values):
@@ -497,14 +550,20 @@ def _descriptive_analysis(prompt: str, datasets: dict[str, dict[str, Any]]) -> s
                 part += f" The three largest rows account for {share:.1f}% of the returned values."
         if dataset.get("source") == "partial" or (dataset.get("row_limit") and len(dataset["rows"]) >= dataset["row_limit"]):
             part += " Coverage is limited to the records returned by this view."
+        if len(pairs) < len(dataset['rows']):
+            part += f" {len(dataset['rows']) - len(pairs)} rows have no finite value for this measure and were excluded from these statistics."
         notes.append(part)
+    for dataset in datasets.values():
+        if dataset not in available:
+            notes.append(f"{dataset['title']} — as of {dataset.get('as_of_date', 'date unknown')}; source {dataset.get('source', 'unknown')}. "
+                         + (dataset.get('message') or 'No usable observations returned; no comparison or conclusion is available.'))
     if not notes:
         notes.append("The selected reports supplied no usable observations for this date or filter.")
-    return "Descriptive analysis. " + " ".join(notes)
+    return "Descriptive analysis. " + "\n\n".join(notes)
 
 
 def _decision_support(prompt: str, datasets: dict[str, dict[str, Any]]) -> str:
-    available = [data for data in datasets.values() if data.get("source") in {"oracle-thin", "partial"} and data.get("rows")]
+    available = [data for data in datasets.values() if data.get("source") in (REPORT_SOURCES | {"partial"}) and data.get("rows")]
     if not available:
         return ("Prescriptive next steps. Confirm the date, scope and source feed. "
                 "The assistant surfaced the evidence gap so a reviewer can resolve it before acting.")
@@ -528,16 +587,18 @@ def _decision_support(prompt: str, datasets: dict[str, dict[str, Any]]) -> str:
             "Compare like-for-like periods, then shortlist a branch or segment for a limited pilot. Against a "
             "comparison group, track newly funded accounts, retained deposits, cost, margin and opt-outs before expanding."
         )
-    for dataset in available[:2]:
+    for dataset in available:
         tool = dataset.get("tool", "")
         measure, label, pairs = _measure_values(dataset)
         focus = _entity_label(max(pairs, key=lambda entry: entry[1])[0], label) if (
-            measure and label in {"branch_name", "business_segment"}
+            measure and label in {"branch_name", "business_segment", "rm_name"}
             and pairs and _comparable(measure, pairs)
         ) else None
         if any(term in tool for term in ("NPL", "ARREAR", "EXPOSURE", "DELINQUENCY")):
             where = f" Start with {focus} in the returned report." if focus else ""
             actions.append("Reconcile arrears and exposure with servicing, and review concentration and early-warning indicators." + where)
+        elif tool == 'CUSTOMER_CREDIT_HISTORY':
+            actions.append('Reconcile the dated loan snapshots and posted payments with the contractual schedule. Confirm reversals, restructures, missing periods and external bureau coverage before judging repayment reliability or new borrowing capacity.')
         elif any(term in tool for term in ("INFLOW", "DEPOSIT", "CASH_FLOW")):
             where = f" Start by validating the returned figure for {focus}." if focus else ""
             actions.append("Compare with the equivalent prior period and check for one-off credits or timing differences." + where)
@@ -545,6 +606,8 @@ def _decision_support(prompt: str, datasets: dict[str, dict[str, Any]]) -> str:
             actions.append("Benchmark costs and income against comparable branches or periods, and reconcile accruals before reallocating budget.")
         elif tool == "RM_ALL_PERFORMANCE":
             actions.append("Review the pooled Retail portfolio separately from individual RMs before comparing targets.")
+        elif tool == 'RM_BEST_BY_BRANCH':
+            actions.append('Use the branch deposit leaders as a review shortlist, including ties. Compare like-for-like portfolio size, retention, net inflows, risk and targets before rating staff or changing incentives; a deposit snapshot alone does not establish overall performance.')
         elif "DORMANT" in tool or "RETAIL_STATUS" in tool:
             actions.append("Verify the dormancy flags and outreach permissions before testing a reactivation campaign.")
     if not actions:
@@ -553,7 +616,7 @@ def _decision_support(prompt: str, datasets: dict[str, dict[str, Any]]) -> str:
         " How AI helps decide. It surfaces the relevant snapshot and comparison so authorized reviewers can check the "
         "evidence before choosing an action."
     )
-    return "Prescriptive next steps. " + " ".join(dict.fromkeys(actions[:3])) + rationale
+    return "Prescriptive next steps. " + "\n\n".join(dict.fromkeys(actions)) + rationale
 
 
 CONCEPT_ANSWERS: tuple[tuple[str, str], ...] = (
@@ -667,6 +730,32 @@ def _instant_concept_reply(prompt: str) -> str | None:
     return None
 
 
+def credit_assessment_reply(credit_intent: str, cust_no: str | None = None,
+                            as_of_date: str | None = None, prompt: str = "", history=None) -> tuple[str, bool]:
+    from app.services.credit_simulation import simulation_reply
+    simulated = simulation_reply(prompt, history)
+    if simulated is not None:
+        return simulated, False
+    from app.services.customer_repository import fetch_credit_evidence
+    lines = ["Credit affordability assessment: INSUFFICIENT_DATA."]
+    if cust_no and as_of_date:
+        evidence = fetch_credit_evidence(cust_no, as_of_date)
+        lines.append(f"Loan snapshot date: {as_of_date}.")
+        if evidence["income"]:
+            row = evidence["income"][0]
+            lines.append(f"Recorded salary: {row.get('salary')} {row.get('ccy_pers_incexp') or '(currency unknown)'}. Frequency, date and verification unknown.")
+        if evidence["loans"]:
+            lines.append(f"Loan snapshot records: {len(evidence['loans'])}.")
+            overdue = sum(1 for row in evidence["loans"] if isinstance(row.get("od_days"), (int, float)) and row["od_days"] > 0)
+            lines.append(f"Records with positive days overdue: {overdue} (snapshot only, not full repayment history).")
+        if evidence["flags"]:
+            lines.append("Evidence flags: " + ", ".join(evidence["flags"]))
+    else:
+        lines.append("Live credit evidence is unavailable in demo mode or without customer context.")
+    lines.append("Required: verified monthly income, complete monthly obligations including external debts, verified repayment history, and proposed loan amount, annual rate and tenure. Recorded salary and instalment fields are not automatically treated as verified monthly amounts. No affordability conclusion or loan approval issued. Authorized human review required.")
+    return "\n\n".join(lines), False
+
+
 def open_ended_banking_reply(
     prompt: str,
     dashboard_id: str,
@@ -713,9 +802,9 @@ def open_ended_banking_reply(
             return cleaned, True
 
     return (
-        "The language model is busy right now (likely during GPU training). "
-        "I can still answer live Oracle questions instantly — try asking for accounts, loans, tenure, KYC, risk rating, "
-        "NPL, branch profitability, deposit inflows, custom filters, gradients, or 'show everything'."
+        "The language model did not return an answer. Check the model service connection and installed model on this computer; a timeout is also possible. "
+        "Approved report commands do not need the language model. Try 'show everything' to open this dashboard's widgets. "
+        "Live figures still require an authorized session and a reachable, configured Oracle database."
     ), False
 
 

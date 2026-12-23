@@ -11,6 +11,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from banking_curriculum import curriculum  # noqa: E402
+
 from app.services.widget_catalog import (  # noqa: E402
     DASHBOARD_ALL_WIDGETS,
     KEYWORD_CATALOG,
@@ -19,7 +21,6 @@ from app.services.widget_catalog import (  # noqa: E402
     parse_route,
     router_input,
 )
-from banking_curriculum import curriculum  # noqa: E402
 
 TRAIN_REFUSALS = (
     "Who will win the football match?",

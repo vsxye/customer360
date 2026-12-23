@@ -32,6 +32,7 @@ def get_engine() -> Engine | None:
                 settings.postgres_url,
                 pool_pre_ping=True,
                 future=True,
+                connect_args={'prepare_threshold': None},
             )
             _session_factory = sessionmaker(
                 bind=_engine, autoflush=False, autocommit=False, future=True

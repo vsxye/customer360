@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from app.config import settings
 from app.services.customer_repository import (
     _cached_oracle_fetch,
     fetch_customer_accounts,
@@ -14,25 +15,21 @@ from app.services.customer_repository import (
     fetch_customer_profile,
     parse_iso_date,
 )
-from app.services.oracle_service import execute_readonly_query, is_oracle_configured
+from app.services.oracle_service import execute_approved_query, is_reporting_configured
 from app.services.redis_cache import cache_get_json, cache_set_json, make_cache_key
+from app.services.reporting_store import REPORT_SOURCES, snapshot_info, source_label
 
 
 def lookup_branch_name(branch_code: str | None) -> str | None:
-    if not branch_code or not is_oracle_configured():
+    if not branch_code or not is_reporting_configured():
         return None
     code = str(branch_code).strip()
-    cache_key = make_cache_key("oracle-meta:branch", {"code": code})
+    cache_key = make_cache_key("reporting-meta:branch:" + (snapshot_info()["run_id"] if settings.reporting_backend == "postgres" else "oracle"), {"code": code})
     cached = cache_get_json(cache_key)
     if cached is not None:
         return cached.get("value")
     try:
-        rows = execute_readonly_query(
-            "SELECT MAX(branch_name) AS branch_name FROM dtmas_brn_details_fcubs WHERE branch_code = :branch_code",
-            params={"branch_code": code},
-            timeout_ms=4000,
-            max_rows=1,
-        )
+        rows = execute_approved_query("BRANCH_NAME", {"branch_code": code})
         value = str(rows[0]["branch_name"]) if rows and rows[0].get("branch_name") else None
         cache_set_json(cache_key, {"value": value}, ttl=3600)
         return value
@@ -41,19 +38,14 @@ def lookup_branch_name(branch_code: str | None) -> str | None:
 
 
 def lookup_nbs_risk_rating(cust_no: str) -> str | None:
-    if not cust_no or not is_oracle_configured():
+    if not cust_no or not is_reporting_configured():
         return None
-    cache_key = make_cache_key("oracle-meta:risk-rating", {"cust_no": cust_no})
+    cache_key = make_cache_key("reporting-meta:risk-rating:" + (snapshot_info()["run_id"] if settings.reporting_backend == "postgres" else "oracle"), {"cust_no": cust_no})
     cached = cache_get_json(cache_key)
     if cached is not None:
         return cached.get("value")
     try:
-        rows = execute_readonly_query(
-            "SELECT MAX(risk_rating) AS risk_rating FROM dtmas_cif_details_fcubs_nbs WHERE cust_no = :cust_no",
-            params={"cust_no": cust_no},
-            timeout_ms=4000,
-            max_rows=1,
-        )
+        rows = execute_approved_query("NBS_RISK_RATING", {"cust_no": cust_no})
         val = rows[0].get("risk_rating") if rows else None
         value = str(val).strip() if val else None
         cache_set_json(cache_key, {"value": value}, ttl=600)
@@ -112,7 +104,7 @@ def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:
         {"cust_no": cust_no, "start_date": year_start, "exec_date": as_of},
     )
 
-    live = profile.get("source") == "oracle-thin"
+    live = profile.get("source") in REPORT_SOURCES
     profile_row = dict(profile["rows"][0]) if profile.get("rows") else None
     if profile_row and profile_row.get("cif_branch"):
         bname = _lookup_branch_name(str(profile_row["cif_branch"]))
@@ -148,7 +140,7 @@ def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:
     return {
         "cust_no": cust_no,
         "as_of_date": as_of_date,
-        "source": "oracle-thin" if live else profile.get("source", "mock-fallback"),
+        "source": source_label() if live else profile.get("source", "mock-fallback"),
         "profile": profile_row,
         "kpis": kpis,
         "accounts": accounts.get("rows", []),

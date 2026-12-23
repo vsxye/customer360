@@ -17,6 +17,16 @@ class ApprovedQuerySpec:
 
 
 APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
+    "BRANCH_NAME": ApprovedQuerySpec(
+        name="BRANCH_NAME", required_params=("branch_code",), timeout_seconds=4, max_rows=1,
+        scope="bank", description="Recorded branch name lookup.",
+        sql="SELECT MAX(branch_name) AS branch_name FROM dtmas_brn_details_fcubs WHERE branch_code = :branch_code",
+    ),
+    "NBS_RISK_RATING": ApprovedQuerySpec(
+        name="NBS_RISK_RATING", required_params=("cust_no",), timeout_seconds=4, max_rows=1,
+        scope="customer", description="Recorded NBS risk rating; not a numeric bureau score.",
+        sql="SELECT MAX(risk_rating) AS risk_rating FROM dtmas_cif_details_fcubs_nbs WHERE cust_no = :cust_no",
+    ),
     "ACCOUNT_CUSTOMER": ApprovedQuerySpec(
         name="ACCOUNT_CUSTOMER",
         required_params=("account_no",),
@@ -124,6 +134,7 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                 x.product_category,
                 x.open_date,
                 y.ACC_CURRENT_BAL_ACY,
+                y.ACC_CCY AS currency,
                 y.ACC_CURRENT_BAL_LCY
             FROM tvmas_account_products x
             JOIN tvmas_cas_details y
@@ -146,6 +157,7 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                 x.product_category,
                 x.open_date,
                 y.total_outstanding,
+                y.ccy_code AS currency,
                 y.principal_outstanding,
                 y.interest_outstanding,
                 y.interest_arr,
@@ -313,3 +325,44 @@ APPROVED_QUERY_REGISTRY["CUSTOMER_PROFILE_FCUBS"] = ApprovedQuerySpec(
         "cif.checker_dt_stamp AS cif_creation_date", "cif.cif_creation_date",
     ) + " ORDER BY cif.checker_dt_stamp DESC NULLS LAST, cif.mod_no DESC NULLS LAST",
 )
+
+
+# Credit evidence only; these records do not establish verified monthly income.
+APPROVED_QUERY_REGISTRY.update({
+    "CREDIT_PROFILE_INCOME": ApprovedQuerySpec(
+        name="CREDIT_PROFILE_INCOME", required_params=("cust_no",),
+        timeout_seconds=5, max_rows=2, scope="customer",
+        description="Customer-reference salary and other income; currency, frequency, effective date and verification are unknown.",
+        sql="""SELECT salary, other_income FROM dtmas_cif_details_fcubs WHERE cust_no = :cust_no""",
+    ),
+    "CREDIT_NBS_PROFILE_INCOME": ApprovedQuerySpec(
+        name="CREDIT_NBS_PROFILE_INCOME", required_params=("cust_no",),
+        timeout_seconds=5, max_rows=2, scope="customer",
+        description="NBS customer-reference salary and other income; currency, frequency, freshness and verification are unknown. Never substitute as verified monthly income.",
+        sql="""SELECT salary, other_income FROM dtmas_cif_details_fcubs_nbs WHERE cust_no = :cust_no""",
+    ),
+    "CREDIT_APPLICATION_INCOME": ApprovedQuerySpec(
+        name="CREDIT_APPLICATION_INCOME", required_params=("cust_no",),
+        timeout_seconds=8, max_rows=101, scope="customer",
+        description="Recorded loan-application income and EMI terms; loan currency does not establish income currency, and recorded income is not verified monthly income.",
+        sql="""SELECT applicant_income, currency AS loan_currency, emi_amount, emi_freq,
+                      emi_freq_unit, account_status, auth_stat
+               FROM cltb_account_master_fcubs WHERE customer_id = :cust_no""",
+    ),
+    "CREDIT_RECORDED_INCOME": ApprovedQuerySpec(
+        name="CREDIT_RECORDED_INCOME", required_params=("cust_no",),
+        timeout_seconds=5, max_rows=2, scope="customer",
+        description="Recorded income and expense fields; frequency and verification unknown.",
+        sql="""SELECT salary, other_income, loan_payment, rent, insurance,
+                      other_expenses, ccy_pers_incexp
+               FROM STTM_CUST_PROFESSIONAL_FCUBS WHERE customer_no = :cust_no""",
+    ),
+    "CREDIT_LOAN_EVIDENCE": ApprovedQuerySpec(
+        name="CREDIT_LOAN_EVIDENCE", required_params=("cust_no", "exec_date"),
+        timeout_seconds=8, max_rows=101, scope="customer",
+        description="Loan snapshot including repayment frequency and arrears.",
+        sql="""SELECT lon_acc_no, lon_status, ccy_code, emi_amt, frequency, unit,
+                      total_outstanding, od_days, total_arr, no_of_missed_schdl
+               FROM TVMAS_CL_DETAILS WHERE cif_id = :cust_no AND exec_date = :exec_date""",
+    ),
+})

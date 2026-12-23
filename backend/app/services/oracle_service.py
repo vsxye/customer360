@@ -35,6 +35,10 @@ def is_oracle_configured() -> bool:
     return bool(_clean_credential(settings.oracle_user) and _clean_credential(settings.oracle_password) and _clean_dsn(settings.oracle_dsn))
 
 
+def is_reporting_configured() -> bool:
+    return bool(settings.postgres_dsn) if settings.reporting_backend == 'postgres' else is_oracle_configured()
+
+
 def get_thin_pool() -> oracledb.ConnectionPool:
     """Returns a lazy python-oracledb Thin-mode connection pool (no Instant Client needed)."""
     global _pool
@@ -123,6 +127,10 @@ def execute_approved_query(tool_name: str, params: dict[str, Any]) -> list[dict[
         raise ValueError(f"Missing required parameter(s) for {tool_name}: {', '.join(missing)}")
 
     bound = {p: params[p] for p in spec.required_params}
+    if settings.reporting_backend == 'postgres':
+        from app.services.reporting_store import execute_snapshot_query
+        rows = execute_snapshot_query(spec.sql, bound, spec.timeout_seconds * 1000, spec.max_rows)
+        return [{key: _serialize_value(value) for key, value in row.items()} for row in rows]
     return execute_readonly_query(
         spec.sql,
         params=bound,

@@ -4,6 +4,7 @@ param(
     [switch]$Local,
     [switch]$SkipPrompt,
     [switch]$Update,
+    [switch]$RefreshData,
     [switch]$NoBrowser,
     [switch]$DockerOllama
 )
@@ -325,8 +326,17 @@ try {
     }
 
     if ($existingBackendDir -and ($existingBackendDir.TrimEnd('\') -ine $PSScriptRoot.TrimEnd('\'))) {
-        Write-Host "[WARN] Running backend container came from another folder: $existingBackendDir"
-        Write-Host "       Recreating from $PSScriptRoot so this folder's backend\.env is used."
+        $existingProject = ($existingBackendLabels | ConvertFrom-Json).'com.docker.compose.project'
+        if ($existingProject -ne $config.name) {
+            if ($existingProject -notin @('customer360', 'customer360-main')) {
+                throw "Another Compose project owns the backend container in $existingBackendDir. Stop it there before starting this copy; its containers and volumes were preserved."
+            }
+            # Reuse legacy app project identity so extraction into a new folder keeps its volumes.
+            $env:COMPOSE_PROJECT_NAME = $existingProject
+            $config = Get-ComposeConfig
+            Write-Host "Reusing Customer 360 project $existingProject and its existing data volumes."
+        }
+        Write-Host "Replacing this project's previous copy from $existingBackendDir; persistent volumes are preserved."
     }
 
     $existingRealm = & docker compose ps --all --quiet keycloak
@@ -337,6 +347,8 @@ try {
         }
     }
 
+    Write-Host 'Checking existing project containers; recreating services while preserving database, login, and model volumes...'
+    Invoke-Compose --profile '*' down --remove-orphans
     Write-Host 'Starting Postgres, Redis, Keycloak, and the model service...'
     if ($Update) { Invoke-Compose pull postgres redis keycloak }
     Invoke-Compose up -d --wait --wait-timeout 120 postgres redis keycloak
@@ -344,6 +356,8 @@ try {
     $null = Wait-For 'Keycloak banking realm' {
         (Invoke-RestMethod "$issuer/realms/banking/.well-known/openid-configuration" -TimeoutSec 4).authorization_endpoint
     }
+    # Realm imports do not update an existing persisted realm.
+    Invoke-Compose exec -T keycloak /bin/bash -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null && /opt/keycloak/bin/kcadm.sh update realms/banking -s accessTokenLifespan=3600 -s ssoSessionIdleTimeout=3600 -s ssoSessionMaxLifespan=3600'
     Initialize-Models $config.services.backend.environment
 
     Write-Host 'Building the workbench and preparing the report catalog...'
@@ -360,7 +374,18 @@ try {
     }
     Invoke-Compose up -d --no-deps --wait --wait-timeout 90 backend
     Invoke-Compose exec -T backend uv run --no-sync alembic upgrade head
-    $seedOptions = @('--force')
+    if ($config.services.backend.environment.REPORTING_BACKEND -eq 'postgres') {
+        $snapshotReady = & docker compose exec -T backend uv run --no-sync python -c "from app.services.reporting_store import reporting_status; print('READY' if reporting_status().get('available') else 'MISSING')"
+        if ($LASTEXITCODE -ne 0) { throw 'Could not check the local reporting snapshot.' }
+        if ($RefreshData -or ($snapshotReady -join '') -notmatch 'READY') {
+            Write-Host 'Importing the Oracle reporting sources into local PostgreSQL; all rows are copied and counted before publishing...'
+            Invoke-Compose exec -T backend uv run --no-sync python -m app.db.import_reporting
+        } else {
+            Write-Host 'Using the existing local reporting snapshot. Use -RefreshData to replace it from Oracle.'
+        }
+    }
+    $seedOptions = @()
+    if ($Update) { $seedOptions = @('--force') }
     try {
         Invoke-Compose exec -T backend uv run --no-sync python -m app.db.seed_catalog @seedOptions
     } catch {
@@ -388,6 +413,9 @@ try {
         (Invoke-WebRequest $appUrl -UseBasicParsing -TimeoutSec 5).Content -match '<title>Customer 360'
     }
     $health = Wait-For 'Workbench API' { Invoke-RestMethod "$appUrl/api/health" -TimeoutSec 10 }
+    if ($health.release -ne '2026.12.23.5') {
+        throw 'The workbench URL is serving an older API. Check the Compose project and frontend port, then rerun setup from this extracted folder.'
+    }
     if ($health.status -ne 'ok' -or $health.services.postgres -notlike 'connected*' -or $health.services.redis -ne 'connected') {
         throw 'The workbench API did not confirm that Postgres and Redis are connected.'
     }
@@ -397,9 +425,14 @@ try {
             $status.llm -like 'online*' -and $status.embedding -like 'online*'
         } 40
     } catch {
-        Write-Host '[WARN] Model check timed out; fast direct Oracle answers and deterministic concept Q&A still work.'
+        Write-Host '[WARN] Model check timed out; approved reporting queries and deterministic concept Q&A still work.'
     }
-    if ($health.services.oracle -eq 'not configured') {
+    if ($health.services.reporting_backend -eq 'postgres') {
+        if ($health.services.reporting -notlike 'connected*') {
+            throw 'The local PostgreSQL reporting snapshot is unavailable. Run setup with -RefreshData and a working Oracle connection.'
+        }
+        Write-Host "Local PostgreSQL reporting is ready. Snapshot: $($health.services.snapshot_at). Oracle is used only for refreshes."
+    } elseif ($health.services.oracle -eq 'not configured') {
         Write-Host 'Demo mode is available. Approved Oracle credentials enable live reports.'
     } elseif ($health.services.oracle -notlike 'connected*') {
         Write-Host "[WARN] Oracle status: $($health.services.oracle)"

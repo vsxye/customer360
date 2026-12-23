@@ -52,10 +52,12 @@ class AssistantQueryResponse(BaseModel):
     datasets: dict[str, Any] = Field(default_factory=dict)
     ui_actions: list[dict[str, Any]] = Field(default_factory=list)
     custom_widgets: list[dict[str, Any]] = Field(default_factory=list)
+    credit_assessment: dict[str, Any] | None = None
     as_of_date: date | None = None
 
 
 class HealthResponse(BaseModel):
+    release: str = "2026.12.23.5"
     status: str
     mode: str
     services: dict[str, str]

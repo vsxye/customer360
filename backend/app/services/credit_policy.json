@@ -1,0 +1,20 @@
+
+{
+  "policy_id": "DEMO-PERSONAL-LOAN-001",
+  "policy_version": "1.0.0",
+  "policy_mode": "DEMONSTRATION",
+  "currency": "MWK",
+  "product": "PERSONAL_LOAN",
+  "affordability": {
+    "maximum_foir": 60,
+    "warning_foir": 40
+  },
+  "requirements": {
+    "verified_income": true,
+    "verified_existing_obligations": true,
+    "external_liabilities": true,
+    "repayment_history": true,
+    "human_review": true
+  },
+  "allow_automatic_approval": false
+}

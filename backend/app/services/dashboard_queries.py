@@ -99,6 +99,17 @@ def _fee_ranking(order: str) -> str:
 
 
 DASHBOARD_METRICS: dict[str, DashboardMetric] = {
+    "c360-credit-history": DashboardMetric(
+        "Recorded Loan History", "CUSTOMER_CREDIT_HISTORY", CUSTOMER_HISTORY, "customer",
+        "Historical bank loan snapshots in the selected reporting range, including recorded overdue days, missed schedules, arrears and outstanding by loan currency. These are not an external bureau report or proof that every scheduled instalment was paid on time.",
+        """
+        SELECT exec_date, ccy_code AS currency, lon_acc_no,
+               od_days, no_of_missed_schdl, total_arr, total_outstanding
+        FROM tvmas_cl_details
+        WHERE cif_id = :cust_no AND exec_date >= :start_date AND exec_date <= :exec_date
+        ORDER BY exec_date, lon_acc_no
+        """, 1000,
+    ),
     "c360-loan-repayment": DashboardMetric(
         "Loan Repayment Trend", "CUSTOMER_LOAN_REPAYMENT", CUSTOMER_HISTORY, "customer",
         "Posted loan payments by month and loan currency for the selected customer.", """
@@ -302,6 +313,38 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
           AND t.module='CL' AND t.drcr_ind='C'
         GROUP BY TRUNC(t.exec_date,'MM') ORDER BY month_start
         """,
+    ),
+    "rm-best-by-branch": DashboardMetric(
+        "Top RM by Branch · Deposit Balance", "RM_BEST_BY_BRANCH", DATE_ONLY, "bank",
+        "Highest deposit balance (LCY) per deposit-account branch at the reporting date; includes tied leaders. Uses unique recorded customer RM assignments, excludes the pooled Retail bucket, blank managers, missing branch codes and missing balances. This is a deposit leaderboard, not an overall staff rating.",
+        f"""
+        WITH rm_map AS (
+            SELECT cust_no, MIN(TRIM(relationship_mngr)) AS rm_name
+            FROM dtmas_cif_details_fcubs
+            GROUP BY cust_no
+            HAVING COUNT(DISTINCT TRIM(relationship_mngr)) = 1
+        ), deposits AS (
+            SELECT a.acc_branch_code AS branch_code, r.rm_name,
+                   COUNT(DISTINCT a.cif_no) AS deposit_customers,
+                   SUM(a.lcy_bal) AS deposit_balance_lcy
+            FROM tvmas_cas_count_det a JOIN rm_map r ON r.cust_no = a.cif_no
+            WHERE a.exec_date = :exec_date
+              AND TRIM(a.ac_type) IN ('Demand Account','Savings Account','TD Account','Time Deposit')
+              AND r.rm_name IS NOT NULL AND UPPER(r.rm_name) <> 'RETAIL'
+              AND TRIM(a.acc_branch_code) IS NOT NULL AND a.lcy_bal IS NOT NULL
+            GROUP BY a.acc_branch_code, r.rm_name
+        ), ranked AS (
+            SELECT d.*, DENSE_RANK() OVER (
+                PARTITION BY branch_code ORDER BY deposit_balance_lcy DESC
+            ) AS branch_rank
+            FROM deposits d
+        )
+        SELECT r.branch_code, b.branch_name, r.rm_name,
+               r.deposit_customers, r.deposit_balance_lcy, r.branch_rank
+        FROM ranked r LEFT JOIN ({BRANCHES}) b ON b.branch_code = r.branch_code
+        WHERE r.branch_rank = 1
+        ORDER BY r.branch_code, r.rm_name
+        """, 1000,
     ),
     "rm-all-performance": DashboardMetric(
         "Relationship Manager Performance", "RM_ALL_PERFORMANCE", DATE_ONLY, "bank",
