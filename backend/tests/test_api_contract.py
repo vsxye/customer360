@@ -475,7 +475,11 @@ def test_false_positive_guards_for_policy_questions_and_keyword_hijacks():
 
 
 def test_clean_tab_scopes_natural_gradients_filters_and_analysis():
-    from app.services.conversation_service import _decision_support, _descriptive_analysis, open_ended_banking_reply
+    from app.services.conversation_service import (
+        _decision_support,
+        _descriptive_analysis,
+        open_ended_banking_reply,
+    )
     from app.services.custom_widgets import customize_datasets
     from app.services.ui_action_parser import parse_ui_actions
     from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS
@@ -704,6 +708,7 @@ def test_natural_gradient_word_orders_hyphens_targets_and_spread():
 
 def test_date_condition_parsing_and_row_filtering():
     from datetime import date
+
     from app.services.date_conditions import filter_datasets_by_date_condition, parse_date_condition
 
     fb = date(2025, 12, 31)

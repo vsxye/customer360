@@ -11,8 +11,15 @@ from sqlalchemy import select
 from app.db.models import QueryCatalogEmbedding
 from app.db.session import SessionLocal
 from app.schemas.assistant import LangGraphStep
+from app.services.credit_intent import classify_credit_intent, explicit_credit_intent
 from app.services.custom_widgets import metric_request
-from app.services.decision_support import DECISION_REQUEST, GROWTH_REPORTS, GROWTH_REQUEST, OFFER_REPORTS, OFFER_REQUEST
+from app.services.decision_support import (
+    DECISION_REQUEST,
+    GROWTH_REPORTS,
+    GROWTH_REQUEST,
+    OFFER_REPORTS,
+    OFFER_REQUEST,
+)
 from app.services.model_service import embed_with_bge, generate_with_qwen
 from app.services.ui_action_parser import parse_ui_actions
 from app.services.widget_catalog import (
@@ -23,11 +30,13 @@ from app.services.widget_catalog import (
     keyword_route,
     normalize_query,
     parse_route,
+    rm_branch_leader_request,
     router_input,
 )
 
 
 class AssistantState(TypedDict):
+    credit_intent: str
     prompt: str
     data_prompt: str
     dashboard_id: str
@@ -189,6 +198,14 @@ def _retrieve(state: AssistantState) -> AssistantState:
     raw_prompt = state["data_prompt"] or state["prompt"]
     query = normalize_query(raw_prompt)
     allowed = DASHBOARD_ALL_WIDGETS[dashboard]
+    if rm_branch_leader_request(raw_prompt) and re.search(
+        r'\b(?:by|based on|in terms of)\s+(?:(?:net|total|new|lowest|highest)\s+)*(?:loans?|npl|arrears|profit|fees|revenue|customer count)\b', raw_prompt, re.I,
+    ):
+        return _step(
+            state, 'metric_scope', 'fallback', 'Requested RM ranking measure has no branch-level approved source',
+            needs_metric_clarification=True, mode='conversation',
+            summary='The branch RM leaderboard currently ranks deposit balance in local currency. The requested ranking measure is not available in that report, so I have not substituted deposit performance. Ask for the deposit leaderboard or connect an approved branch/RM report for that measure.',
+        )
 
     if _is_greeting(query):
         return _step(
@@ -245,6 +262,23 @@ def _retrieve(state: AssistantState) -> AssistantState:
             confidence=0.92,
             mode="analytics",
         )
+
+    # Semantic credit affordability recognition.
+    if dashboard == "customer-360":
+        credit_intent = explicit_credit_intent(raw_prompt)
+
+        if credit_intent != "NONE":
+            return _step(
+                state,
+                "credit_intent",
+                "ok",
+                f"Recognized credit intent: {credit_intent}",
+                credit_intent=credit_intent,
+                is_conversational=True,
+                mode="conversation",
+                confidence=0.80,
+            )
+
 
     offer = OFFER_REQUEST.search(raw_prompt)
     customer_context = dashboard == "customer-360" or re.search(r"\b(?:this customer|him|her|their|risk score|credit score)\b", raw_prompt, re.I)
@@ -315,6 +349,13 @@ def _retrieve(state: AssistantState) -> AssistantState:
             mode="analytics",
         )
 
+    # Known reports and follow-ups take priority over a fallible semantic classifier.
+    if dashboard == 'customer-360':
+        credit_intent = classify_credit_intent(raw_prompt)
+        if credit_intent != 'NONE':
+            return _step(state, 'credit_intent', 'ok', f'Recognized credit intent: {credit_intent}',
+                         credit_intent=credit_intent, is_conversational=True, mode='conversation', confidence=0.80)
+
     # Semantic search across pgvector (check active dashboard first)
     ranked = _vector_matches(query, allowed)
     shortlist = {wid for wid, similarity in ranked if similarity >= 0.40}
@@ -373,6 +414,8 @@ def _retrieve(state: AssistantState) -> AssistantState:
 
 
 def _summarize(state: AssistantState) -> AssistantState:
+    if state['needs_metric_clarification'] and state.get('summary'):
+        return state
     if state["pure_ui_command"]:
         return {**state, "summary": f"Applied {len(state['ui_actions'])} customization action(s)."}
     count = len(state["matched_ids"])
@@ -443,6 +486,7 @@ def run_assistant_graph_full(
             "ui_actions": [],
             "pure_ui_command": False,
             "matched_ids": [],
+            "credit_intent": "NONE",
             "needs_metric_clarification": False,
             "is_conversational": False,
             "confidence": 0.0,
@@ -455,6 +499,7 @@ def run_assistant_graph_full(
     )
     return {
         "widget_ids": result["matched_ids"],
+        "credit_intent": result.get("credit_intent", "NONE"),
         "used_fallback": result["used_fallback"],
         "confidence": result["confidence"],
         "summary": result["summary"],

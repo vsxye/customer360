@@ -1,3 +1,11 @@
+# Current reporting setup - build 2026.12.23.5
+
+The application now uses a local PostgreSQL copy of the relevant Oracle reporting sources by default. See [LOCAL_REPORTING.md](LOCAL_REPORTING.md) for import, refresh, coverage and portability details. The supplied ZIP contains code only, as requested; customer data remains in the existing local PostgreSQL database.
+
+Run `setup_and_run.bat` from this folder. Setup preserves data volumes, uses an existing compatible snapshot, and imports from the configured Oracle connection if the snapshot is missing or needs a catalog refresh. Use `setup_and_run.bat -RefreshData` for an explicit refresh. The sidebar should show **Build 2026.12.23.5** and **PostgreSQL snapshot**.
+
+The earlier Oracle-specific instructions below apply to the upstream Oracle connection used for imports, or to explicit `REPORTING_BACKEND=oracle` mode. Report commands and the query guide otherwise remain the same.
+
 # Customer 360 — AI Banking Intelligence Suite
 
 A full-stack banking workbench with a pannable canvas, free-size widgets, live Oracle reports, LangGraph orchestration, Qwen, BGE-M3 with pgvector, Redis, Keycloak SSO, and Apache ECharts.

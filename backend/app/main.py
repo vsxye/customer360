@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import re
 import secrets
-from datetime import date
 
-from flask import Flask, jsonify, request
+from flask import Flask, g, jsonify, request
 from flask_cors import CORS
 from pydantic import ValidationError
 
@@ -24,12 +23,23 @@ from app.services.conversation_service import (
     format_ui_action_summary,
     open_ended_banking_reply,
 )
-from app.services.customer_repository import parse_iso_date
 from app.services.custom_widgets import customize_datasets, needs_full_ranking, requests_custom_view
+from app.services.customer_repository import parse_iso_date
 from app.services.date_conditions import filter_datasets_by_date_condition, parse_date_condition
 from app.services.oracle_intelligence import schema_summary
-from app.services.oracle_service import check_oracle, execute_approved_query, is_oracle_configured
+from app.services.oracle_service import (
+    check_oracle,
+    execute_approved_query,
+    is_reporting_configured,
+)
 from app.services.redis_cache import check_redis
+from app.services.reporting_store import (
+    CURRENT_SNAPSHOT,
+    REPORT_SOURCES,
+    reporting_status,
+    snapshot_info,
+    source_label,
+)
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS, DASHBOARD_SCOPES
 
 _DEVELOPMENT_SESSION_KEY = secrets.token_urlsafe(48)
@@ -56,6 +66,20 @@ def create_app() -> Flask:
     init_keycloak_auth(app)
 
     @app.before_request
+    def pin_reporting_snapshot():
+        if settings.reporting_backend == 'postgres' and not request.path.startswith('/api/auth/'):
+            try:
+                g.reporting_token = CURRENT_SNAPSHOT.set(snapshot_info())
+            except Exception:
+                pass
+
+    @app.teardown_request
+    def release_reporting_snapshot(_error):
+        token = g.pop('reporting_token', None)
+        if token is not None:
+            CURRENT_SNAPSHOT.reset(token)
+
+    @app.before_request
     def validate_dates():
         if not request.path.startswith("/api/customers/"):
             return None
@@ -67,6 +91,7 @@ def create_app() -> Flask:
 
     @app.get("/api/health")
     def health():
+        reporting = reporting_status()
         payload = HealthResponse(
             status="ok",
             mode=settings.app_env,
@@ -74,12 +99,22 @@ def create_app() -> Flask:
                 "postgres": check_postgres(),
                 "redis": check_redis(),
                 "oracle": check_oracle(),
+                "reporting_backend": settings.reporting_backend,
+                "reporting": 'connected (PostgreSQL snapshot)' if reporting.get('available') else (reporting.get('message', 'Oracle reporting selected')),
+                "snapshot_at": reporting.get('snapshot_at', ''),
                 "llm": settings.llm_model,
                 "embedding": settings.embedding_model,
                 "auth": "keycloak-enabled" if settings.auth_enabled else "dev-bypass",
             },
         )
         return jsonify(payload.model_dump())
+
+    @app.get('/api/reporting/status')
+    @require_auth()
+    def local_reporting_status():
+        response = jsonify(reporting_status())
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @app.get("/api/health/oracle")
     def health_oracle():
@@ -150,16 +185,16 @@ def create_app() -> Flask:
             return jsonify({"resolved": False, "message": "Enter a unique identifier: CIF or account number."}), 400
         if id_type == "cif" and not can_access_customer(identifier):
             return jsonify({"resolved": False, "message": "No customer matched that identifier."}), 404
-        if not is_oracle_configured():
+        if not is_reporting_configured():
             if id_type == "account_no":
-                return jsonify({"resolved": False, "message": "Oracle is required to resolve account numbers."}), 503
+                return jsonify({"resolved": False, "message": "The reporting database is required to resolve account numbers."}), 503
             return jsonify({"resolved": True, "cust_no": identifier, "source": "mock-fallback",
                             "verified": False, "profile": None, "as_of_date": as_of_date})
         if id_type == "account_no":
             try:
                 matches = execute_approved_query("ACCOUNT_CUSTOMER", {"account_no": identifier})
             except Exception:
-                return jsonify({"resolved": False, "message": "The account lookup could not reach Oracle."}), 503
+                return jsonify({"resolved": False, "message": "The account lookup could not reach the reporting database."}), 503
             if len(matches) != 1 or not matches[0]["cust_no"]:
                 return jsonify({"resolved": False, "message": "No unique customer matched that account."}), 404
             cust_no = str(matches[0]["cust_no"])
@@ -168,8 +203,8 @@ def create_app() -> Flask:
         if not can_access_customer(cust_no):
             return jsonify({"resolved": False, "message": "No customer matched that identifier."}), 404
         profile = fetch_customer_profile(cust_no, as_of_date)
-        if profile["source"] != "oracle-thin":
-            return jsonify({"resolved": False, "message": "The customer lookup could not reach Oracle."}), 503
+        if profile["source"] not in REPORT_SOURCES:
+            return jsonify({"resolved": False, "message": "The customer lookup could not reach the reporting database."}), 503
         if not profile["rows"]:
             return jsonify({"resolved": False, "message": "No customer matched that identifier."}), 404
         return jsonify({"resolved": True, "verified": True, "cust_no": cust_no,
@@ -294,11 +329,11 @@ def create_app() -> Flask:
             else:
                 allowed = [wid for wid in allowed if wid == "rm-all-performance"]
         datasets = metric_results(allowed, cif, as_of_date, demo=False)
-        ready = any(data.get("source") == "oracle-thin" for data in datasets.values())
+        ready = any(data.get("source") in REPORT_SOURCES for data in datasets.values())
         response = jsonify({
             "dashboard_id": dashboard_id,
             "as_of_date": as_of_date,
-            "source": "oracle-thin" if ready else "unavailable",
+            "source": source_label() if ready else "unavailable",
             "datasets": datasets,
         })
         response.headers["Cache-Control"] = "no-store"
@@ -339,6 +374,8 @@ def create_app() -> Flask:
         is_conversational = False
         pure_ui_command = False
         data_prompt = body.prompt
+        credit_intent = "NONE"
+        credit_assessment = None
 
         if body.metric_ids:
             allowed = DASHBOARD_ALL_WIDGETS[body.dashboard_id]
@@ -367,6 +404,7 @@ def create_app() -> Flask:
             is_conversational = graph_out["is_conversational"]
             pure_ui_command = graph_out["pure_ui_command"]
             data_prompt = graph_out["data_prompt"]
+            credit_intent = graph_out.get("credit_intent", "NONE")
 
         catalog = metric_catalog()
         scope_notes = []
@@ -444,11 +482,26 @@ def create_app() -> Flask:
             ui_actions = applicable
             used_fallback = False
             confidence = 1.0
-        elif datasets:
-            ready = sum(data["source"] in {"oracle-thin", "partial"} for data in datasets.values())
+        elif credit_intent != "NONE" and not used_fallback and body.dashboard_id == "customer-360":
+            if not (demo_mode or body.demo) and not can_access_report("customer"):
+                return jsonify({"message": "Your role does not have access to customer reports."}), 403
+            from app.services.credit_widget import credit_widget_assessment
+            credit_assessment = credit_widget_assessment(
+                body.prompt, body.conversation_history,
+                None if demo_mode or body.demo else body.cif, reporting_date.isoformat(),
+            )
+            summary = credit_assessment['explanation']
+            mode = "conversation"
             trace.append(LangGraphStep(
-                node="oracle", status="ok" if ready else "fallback",
-                detail=f"{ready} of {len(datasets)} metrics returned from an Oracle query",
+                node="credit_assessment", status="fallback",
+                detail="Credit evidence checked where authorized; verification and human review required",
+            ))
+            ui_actions = []
+        elif datasets:
+            ready = sum(data["source"] in (REPORT_SOURCES | {"partial"}) for data in datasets.values())
+            trace.append(LangGraphStep(
+                node="reporting", status="ok" if ready else "fallback",
+                detail=f"{ready} of {len(datasets)} metrics returned from the configured reporting database",
             ))
             summary, narrated = conversational_reply(
                 body.prompt,
@@ -475,7 +528,7 @@ def create_app() -> Flask:
                 "\n\nPrescriptive next steps. Open a live workspace to confirm the date, scope and result before making a decision."
             )
         elif needs_metric_clarification:
-            summary = "I couldn’t match that data request to an approved report. Name the metric to use, then tell me how you want to filter, rank, or chart it."
+            summary = summary or "I couldn’t match that data request to an approved report. Name the metric to use, then tell me how you want to filter, rank, or chart it."
         elif is_conversational and (demo_mode or body.demo or not body.narrate):
             summary = "Try asking me to show demo accounts and loan position, compare a report, or apply a chart gradient."
         elif is_conversational and not used_fallback:
@@ -526,6 +579,7 @@ def create_app() -> Flask:
             datasets=datasets,
             ui_actions=ui_actions,
             custom_widgets=custom_widgets,
+            credit_assessment=credit_assessment,
             as_of_date=reporting_date,
         ).model_dump(mode="json"))
         response.headers["Cache-Control"] = "no-store"

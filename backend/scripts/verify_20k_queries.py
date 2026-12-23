@@ -8,6 +8,7 @@ import time
 from collections import Counter
 
 from app.agents import assistant_graph
+from app.services import model_service
 from app.services.oracle_intelligence import allowed_objects, validate_readonly_sql
 from app.services.ui_action_parser import COLOR_MAP, parse_ui_actions
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS
@@ -158,8 +159,10 @@ def main() -> int:
     # Stub external HTTP calls during the 20K in-process routing/parser/safety stress run
     orig_embed = assistant_graph.embed_with_bge
     orig_gen = assistant_graph.generate_with_qwen
+    orig_service_gen = model_service.generate_with_qwen
     assistant_graph.embed_with_bge = lambda _text: None
     assistant_graph.generate_with_qwen = lambda *_a, **_k: None
+    model_service.generate_with_qwen = lambda *_a, **_k: None
 
     total = 20_000
     stats: Counter[str] = Counter()
@@ -276,6 +279,7 @@ def main() -> int:
     finally:
         assistant_graph.embed_with_bge = orig_embed
         assistant_graph.generate_with_qwen = orig_gen
+        model_service.generate_with_qwen = orig_service_gen
 
     elapsed = time.perf_counter() - start
     passed = total - len([f for f in failures if not f.startswith("[sql_validator")])

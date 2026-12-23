@@ -31,6 +31,7 @@ export const DASHBOARD_LIST: DashboardMeta[] = [
       'c360-profile',
       'c360-net-position',
       'c360-delinquency',
+      'c360-credit-history',
       'c360-cross-border',
       'c360-credit-utilisation',
     ],
@@ -46,7 +47,7 @@ export const DASHBOARD_LIST: DashboardMeta[] = [
     sourceDoc: 'RM Testing Queries.txt',
     defaultPrompts: ['Show performance figures of all relation managers', 'Show account statistics active vs dormant', 'Add deposit historical trend'],
     starterWidgetIds: ['rm-all-performance', 'rm-account-stats'],
-    allPresetWidgetIds: ['rm-all-performance', 'rm-account-stats', 'rm-deposit-trend', 'rm-loan-trend', 'rm-loan-repayment'],
+    allPresetWidgetIds: ['rm-all-performance', 'rm-best-by-branch', 'rm-account-stats', 'rm-deposit-trend', 'rm-loan-trend', 'rm-loan-repayment'],
   },
   {
     id: 'ceo',
@@ -642,6 +643,20 @@ export function getWidgetTemplates(): Record<string, WidgetConfig> {
       series: [{ name: 'Ratio', color: '#1b3158', data: [8.42, 21.8, 42.6, 17.3] }],
       tableColumns: ['Metric', 'Value', 'Delta'],
       tableRows: [['Net Interest Margin', '8.42%', '+0.36%'], ['Return on Equity', '21.8%', '+1.9%']],
+      createdAt: ts,
+    },
+    'c360-credit-history': {
+      id: 'c360-credit-history', templateId: 'c360-credit-history', dashboardId: 'customer-360', title: 'Recorded Loan History', subtitle: 'Synthetic bank snapshots · not a bureau report', iconKey: 'trend', chartType: 'table', theme: 'navy', width: 'full', viewMode: 'table', period: '2025', periodOptions: ['2025'], filterValue: 'All loans', filterOptions: ['All loans'], badgeText: 'Demo', badgeTone: 'info', sqlReference: 'TVMAS_CL_DETAILS',
+      labels: ['2025-11-30', '2025-12-31'], series: [],
+      tableColumns: ['Snapshot Date', 'Currency', 'Days Overdue', 'Outstanding'],
+      tableRows: [['2025-11-30', 'MWK', 0, 3200000], ['2025-12-31', 'MWK', 0, 3000000]], createdAt: ts,
+    },
+    'rm-best-by-branch': {
+      id: 'rm-best-by-branch', templateId: 'rm-best-by-branch', dashboardId: 'rm', title: 'Top RM by Branch · Deposit Balance', subtitle: 'Synthetic example · ranked by deposits in each account branch, including ties', iconKey: 'users', chartType: 'horizontal-bar', theme: 'navy', width: 'full', viewMode: 'table', period: '2025', periodOptions: ['2025'], filterValue: 'All branches', filterOptions: ['All branches'], badgeText: 'Demo', badgeTone: 'info', sqlReference: 'DTMAS_CIF_DETAILS_FCUBS · TVMAS_CAS_COUNT_DET',
+      labels: ['Example Branch A', 'Example Branch B'],
+      series: [{ name: 'Deposit Balance (LCY)', color: '#0f766e', data: [8400000, 6200000] }],
+      tableColumns: ['Branch', 'RM', 'Deposit Customers', 'Deposit Balance (LCY)', 'Branch Rank'],
+      tableRows: [['Example Branch A', 'Example RM A', 180, 8400000, 1], ['Example Branch B', 'Example RM B', 142, 6200000, 1]],
       createdAt: ts,
     },
     'rm-all-performance': {

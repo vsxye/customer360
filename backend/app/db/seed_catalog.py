@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.db.models import QueryCatalogEmbedding
 from app.db.session import SessionLocal
+from app.services.banking_metrics import metric_catalog
 from app.services.model_service import embed_batch_with_bge
 from app.services.widget_catalog import DASHBOARD_ALL_WIDGETS, KEYWORD_CATALOG
 
@@ -27,11 +28,12 @@ def seed(*, force: bool = False) -> None:
         for wid in ids:
             owners.setdefault(wid, dashboard)
     rows = []
+    catalog = metric_catalog()
     for widget_id, keywords in KEYWORD_CATALOG.items():
-        title = widget_id.split("-", 1)[1].replace("-", " ").title()
+        title = catalog[widget_id]['title']
         rows.append({
             "widget_id": widget_id, "dashboard_id": owners[widget_id], "title": title,
-            "description": f"{title}. Related terms: {', '.join(keywords)}.",
+            "description": f"{title}. {catalog[widget_id].get('description') or ''} Related terms: {', '.join(keywords)}.",
             "sql_template": f"APPROVED_REGISTRY:{widget_id}",
         })
     print(f"Embedding {len(rows)} catalog rows with Ollama BGE-M3 (first load may take 20-40s)...", flush=True)

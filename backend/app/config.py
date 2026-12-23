@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +13,7 @@ class Settings(BaseSettings):
     # Postgres + pgvector (psycopg3 driver)
     postgres_url: str = "postgresql+psycopg://banking:banking@localhost:5432/banking_ai"
     postgres_dsn: str = "postgresql://banking:banking@localhost:5432/banking_ai"
+    reporting_backend: Literal['oracle', 'postgres'] = 'oracle'
 
     # Redis cache
     redis_url: str = "redis://localhost:6379/0"

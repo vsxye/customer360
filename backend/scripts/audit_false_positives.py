@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 
 from app.agents import assistant_graph
+from app.services import model_service
 from app.services.oracle_intelligence import allowed_objects, validate_readonly_sql
 from app.services.ui_action_parser import parse_ui_actions
 
@@ -188,8 +189,10 @@ BAD_SQL_MUST_BLOCK: list[str] = [
 def main() -> int:
     orig_embed = assistant_graph.embed_with_bge
     orig_gen = assistant_graph.generate_with_qwen
+    orig_service_gen = model_service.generate_with_qwen
     assistant_graph.embed_with_bge = lambda _t: None
     assistant_graph.generate_with_qwen = lambda *_a, **_k: None
+    model_service.generate_with_qwen = lambda *_a, **_k: None
 
     fp_ui: list[str] = []
     fn_ui: list[str] = []
@@ -246,6 +249,7 @@ def main() -> int:
     finally:
         assistant_graph.embed_with_bge = orig_embed
         assistant_graph.generate_with_qwen = orig_gen
+        model_service.generate_with_qwen = orig_service_gen
 
     sections = [
         ("UI Action FALSE POSITIVES", fp_ui),

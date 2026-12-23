@@ -63,6 +63,7 @@ services:
       POSTGRES_URL: postgresql+psycopg://${POSTGRES_USER:-banking}:${POSTGRES_PASSWORD:-banking}@postgres:5432/${POSTGRES_DB:-banking_ai}
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-banking}:${POSTGRES_PASSWORD:-banking}@postgres:5432/${POSTGRES_DB:-banking_ai}
       REDIS_URL: redis://redis:6379/0
+      REPORTING_BACKEND: ${REPORTING_BACKEND:-postgres}
       HOST: 0.0.0.0
       PORT: "8000"
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}

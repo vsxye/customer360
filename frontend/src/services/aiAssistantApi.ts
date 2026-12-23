@@ -83,7 +83,7 @@ export interface BackendHealth {
 export interface LiveCustomerSummary {
   cust_no: string;
   as_of_date: string;
-  source: 'oracle-thin' | 'mock-fallback' | 'error-fallback';
+  source: 'oracle-thin' | 'postgres-snapshot' | 'mock-fallback' | 'error-fallback';
   profile: Record<string, string | number | null> | null;
   kpis: {
     total_assets: number | null;

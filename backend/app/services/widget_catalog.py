@@ -48,6 +48,7 @@ KEYWORD_CATALOG: dict[str, list[str]] = {
         "net position", "total assets", "total deposits", "total liabilities", "deposit liabilities",
         "net worth", "his worth", "her worth", "how much does he have", "how much does she have",
     ],
+    "c360-credit-history": ["credit history", "loan history", "historical arrears", "repayment history"],
     "c360-delinquency": [
         "delinquency", "days past due", "delinquent loans", "days overdue", "loan arrears",
         "is he delinquent", "is she delinquent", "any overdue", "any arrears", "missed payment", "missed payments",
@@ -68,6 +69,7 @@ KEYWORD_CATALOG: dict[str, list[str]] = {
     "rm-deposit-trend": ["deposit historical", "deposit trend", "rm deposit", "hanifa", "rm", "relation manager", "relationship manager", "manager", "managers", "performance"],
     "rm-loan-trend": ["loan trend", "hni loan", "rm", "relation manager", "relationship manager"],
     "rm-loan-repayment": ["rm repayment", "loan repayment", "cl module", "relation manager", "relationship manager"],
+    "rm-best-by-branch": ["best performing rm by branch", "branchwise best rm", "top performing relationship manager per branch"],
     "rm-all-performance": [
         "all performance", "all relation managers", "all relationship managers", "all rms",
         "relation manager performance", "relationship manager performance",
@@ -77,6 +79,7 @@ KEYWORD_CATALOG: dict[str, list[str]] = {
         "rm performance", "rm leaderboard", "rm ranking", "rm comparison",
         "compare rms", "compare relationship managers", "compare relation managers",
         "top rms", "top relationship managers", "top relation managers",
+        "best performing rm", "best relationship manager", "top performing rm", "highest performing rm",
         "bottom rms", "bottom relationship managers", "bottom relation managers",
         "every rm", "every relationship manager", "every relation manager",
         "relation managers", "relationship managers",
@@ -152,6 +155,7 @@ DASHBOARD_ALL_WIDGETS: dict[str, list[str]] = {
         "c360-profile",
         "c360-net-position",
         "c360-delinquency",
+        "c360-credit-history",
         "c360-cross-border",
         "c360-credit-utilisation",
     ],
@@ -164,7 +168,7 @@ DASHBOARD_ALL_WIDGETS: dict[str, list[str]] = {
         "ceo-large-exposure",
     ],
     "cfo": ["cfo-mtd-pnl", "cfo-income-mix", "cfo-branch-profit", "cfo-gl-summary"],
-    "rm": ["rm-all-performance", "rm-account-stats", "rm-deposit-trend", "rm-loan-trend", "rm-loan-repayment"],
+    "rm": ["rm-all-performance", "rm-best-by-branch", "rm-account-stats", "rm-deposit-trend", "rm-loan-trend", "rm-loan-repayment"],
     "head-of-business": ["hob-revenue-kpis", "hob-deposit-trend", "hob-active-loans"],
     "marketing": ["mkt-customer-growth", "mkt-deposit-mix", "mkt-retail-status", "mkt-deposit-growth",
                   "mkt-dormant-by-branch"],
@@ -204,8 +208,12 @@ ROUTER_SYSTEM = (
 
 
 def router_input(dashboard: str, prompt: str) -> str:
-    ids = ", ".join(DASHBOARD_ALL_WIDGETS[dashboard])
-    return f"Dashboard: {dashboard}\nApproved IDs: {ids}\nRequest: {prompt}"
+    reports = []
+    for wid in DASHBOARD_ALL_WIDGETS[dashboard]:
+        metric = DASHBOARD_METRICS.get(wid)
+        description = f'{metric.title}: {metric.description}' if metric else ', '.join(KEYWORD_CATALOG[wid])
+        reports.append(f'{wid}: {description}')
+    return f"Dashboard: {dashboard}\nApproved reports and their meaning:\n" + '\n'.join(reports) + f"\nRequest: {prompt}"
 
 
 def parse_route(raw: str | None, dashboard: str) -> list[str] | None:
@@ -256,7 +264,17 @@ _PHRASE_WEIGHTS: dict[str, list[tuple[str, int]]] = {
 }
 
 
+def rm_branch_leader_request(prompt: str) -> bool:
+    return bool(re.search(r'\b(?:branchwise|branch[ -]wise|by branch|per branch|each branch|every branch)\b', prompt, re.I)
+            and re.search(r'\b(?:rms?|relationship managers?|relation managers?)\b', prompt, re.I)
+            and re.search(r'\b(?:best|highest|top performing)\b', prompt, re.I))
+
+
 def keyword_route(prompt: str, dashboard: str) -> list[str]:
+    if re.search(r'\b(?:credit history|repayment history|loan history)\b', prompt, re.I):
+        return ['c360-credit-history', 'c360-loan-repayment']
+    if rm_branch_leader_request(prompt):
+        return ["rm-best-by-branch"]
     selected = []
     local = set(DASHBOARD_ALL_WIDGETS[dashboard])
     prompt = re.sub(r"\bprofit\s+and\s+loss\b", "p&l", prompt.lower())

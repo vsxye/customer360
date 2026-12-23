@@ -163,6 +163,8 @@ sqlalchemy==2.1.10
     # via
     #   alembic
     #   banking-ai-backend
+sqlglot==28.10.1
+    # via banking-ai-backend
 tenacity==9.2.1
     # via langchain-core
 truststore==0.10.5 ; sys_platform != 'emscripten'

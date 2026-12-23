@@ -6,6 +6,8 @@ import re
 from collections import defaultdict
 from math import isfinite
 
+from app.services.reporting_store import REPORT_SOURCES
+
 OFFER_REQUEST = re.compile(
     r"\b(?:offers?|upsell\w*|suitable products?|what products? (?:could|should|can)|"
     r"(?:can|could|should|might)\s+we\s+(?:offer|cross[ -]?sell)\b|"
@@ -29,7 +31,7 @@ GROWTH_REPORTS = ("mkt-customer-growth", "mkt-deposit-growth", "mkt-retail-statu
 def verified_rows(datasets: dict, *tools: str, complete: bool = False) -> list[dict]:
     return next((
         data.get("rows", []) for data in datasets.values()
-        if data.get("tool") in tools and data.get("source") == "oracle-thin" and not data.get("is_custom")
+        if data.get("tool") in tools and data.get("source") in REPORT_SOURCES and not data.get("is_custom")
         and (not complete or not data.get("row_limit") or len(data.get("rows", [])) < data["row_limit"])
     ), [])
 

@@ -686,9 +686,10 @@ def parse_ui_actions(
         return [], text, False
 
     parts = re.split(r'("[^"]*"|#[0-9a-fA-F]+|\b(?:rgb|hsl)\([^)]*\))', text, flags=re.I)
-    normal = lambda chunk, words: re.sub(
-        r"\b[\w-]+\b", lambda match: words.get(match[0].casefold(), match[0]), chunk
-    )
+    def normal(chunk, words):
+        return re.sub(
+            r"\b[\w-]+\b", lambda match: words.get(match[0].casefold(), match[0]), chunk
+        )
     text = "".join(part if idx % 2 else normal(part, COMMAND_TYPOS) for idx, part in enumerate(parts))
     if re.search(r"\b(?:gradients?|blends?|fades?|colou?r|palette|tint)\b", text, re.I):
         parts = re.split(r'("[^"]*"|#[0-9a-fA-F]+|\b(?:rgb|hsl)\([^)]*\))', text, flags=re.I)

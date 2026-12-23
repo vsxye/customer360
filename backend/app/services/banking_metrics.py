@@ -6,6 +6,7 @@ from calendar import monthrange
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
+from app.config import settings
 from app.services.customer_repository import (
     _cached_oracle_fetch,
     fetch_customer_kpis,
@@ -13,8 +14,9 @@ from app.services.customer_repository import (
     parse_iso_date,
 )
 from app.services.dashboard_queries import DASHBOARD_METRICS
-from app.services.oracle_service import is_oracle_configured
+from app.services.oracle_service import is_reporting_configured
 from app.services.query_registry import APPROVED_QUERY_REGISTRY
+from app.services.reporting_store import REPORT_SOURCES, snapshot_info, source_label, using_snapshot
 
 METRICS = {
     "c360-accounts": ("Accounts and balances", "ACCOUNT_SUMMARY"),
@@ -77,7 +79,11 @@ def metric_results(
         return {}
     as_of = parse_iso_date(as_of_date)
     binds = reporting_params(as_of, cif, start_date)
-    ready = is_oracle_configured()
+    ready = is_reporting_configured()
+    try:
+        pinned_snapshot = snapshot_info() if settings.reporting_backend == 'postgres' else None
+    except Exception:
+        pinned_snapshot = None
 
     def get(wid):
         title, tool = METRICS.get(wid, (wid.split("-", 1)[1].replace("-", " ").title(), None))
@@ -86,6 +92,7 @@ def metric_results(
             "title": title, "tool": tool, "as_of_date": as_of.isoformat(), "rows": [],
             "scope": metric.scope if metric else "customer",
             "description": metric.description if metric else None,
+            "snapshot_at": pinned_snapshot['source_snapshot_at'].isoformat() if pinned_snapshot else None,
         }
         if not tool:
             return {**result, "source": "unsupported", "message": "No approved Oracle query is mapped to this metric."}
@@ -103,26 +110,26 @@ def metric_results(
         if wid == "c360-net-position":
             kpis = fetch_customer_kpis(cif, as_of_date)
             values = {name: kpis[name] for name in ("total_assets", "total_liabilities", "net_position")}
-            source = "oracle-thin" if kpis["source"] == "oracle-thin" else kpis["source"]
+            source = source_label() if kpis["source"] in REPORT_SOURCES else kpis["source"]
             return {**result, "source": source,
                     "rows": [values] if any(v is not None for v in values.values()) else [],
-                    "message": "One or more totals are unavailable." if source != "oracle-thin" else None}
+                    "message": "One or more totals are unavailable." if source not in REPORT_SOURCES else None}
 
         if wid == "c360-products":
             sources = [query("ACCOUNT_SUMMARY"), query("LOAN_SUMMARY")]
-            available = [data for data in sources if data["source"] == "oracle-thin"]
+            available = [data for data in sources if data["source"] in REPORT_SOURCES]
             products = {
                 (row.get("product"), row.get("product_category"))
                 for data in available for row in data["rows"] if row.get("product")
             }
-            return {**result, "source": "oracle-thin" if len(available) == 2 else "partial" if available else "unavailable",
+            return {**result, "source": source_label() if len(available) == 2 else "partial" if available else "unavailable",
                     "rows": [
                         {"product": product, "category": category}
                         for product, category in sorted(products, key=str)
                     ], "message": "One or more product feeds are unavailable." if len(available) < 2 else None}
 
         data = fetch_customer_profile(cif, as_of_date) if wid == "c360-profile" else query(tool)
-        if data["source"] != "oracle-thin":
+        if data["source"] not in REPORT_SOURCES:
             return {**result, "source": "unavailable", "message": data["message"]}
         rows = [
             {
@@ -173,10 +180,19 @@ def metric_results(
                 result["title"] = "Deposit Inflow by Branch"
             else:
                 limit = 10
-        return {**result, "tool": data["tool"], "source": "oracle-thin", "rows": rows[:limit],
+        if wid in {"rm-best-by-branch", "c360-credit-history"}:
+            result["view"] = "table"
+            result["primary_measure"] = "deposit_balance_lcy" if wid == 'rm-best-by-branch' else 'od_days'
+            if len(rows) >= limit:
+                reason = f"Result reached the {limit}-row limit; coverage may be incomplete."
+        return {**result, "tool": data["tool"], "source": source_label(), "snapshot_at": data.get("snapshot_at"), "rows": rows[:limit],
                 "message": reason, "row_limit": limit}
 
+    def pinned_get(wid):
+        with using_snapshot(pinned_snapshot):
+            return get(wid)
+
     if not ready or len(widget_ids) < 2:
-        return {wid: get(wid) for wid in widget_ids}
+        return {wid: pinned_get(wid) for wid in widget_ids}
     with ThreadPoolExecutor(max_workers=4) as executor:
-        return dict(zip(widget_ids, executor.map(get, widget_ids), strict=True))
+        return dict(zip(widget_ids, executor.map(pinned_get, widget_ids), strict=True))

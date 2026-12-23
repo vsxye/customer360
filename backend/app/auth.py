@@ -157,6 +157,7 @@ def init_keycloak_auth(app: Flask) -> None:
         userinfo = dict(token.get("userinfo") or {})
         if "exp" in token and "exp" not in userinfo:
             userinfo["exp"] = token["exp"]
+        userinfo["exp"] = min(float(userinfo.get("exp", time.time() + 3600)), time.time() + 3600)
         session["user"] = userinfo
         return redirect("/")
 

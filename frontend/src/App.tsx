@@ -29,6 +29,7 @@ import {
   type ScorecardFilters,
 } from './components/DashboardScorecards';
 import { LegalModal, type LegalDocType } from './components/LegalModal';
+import { CreditCapacityWidget } from './components/CreditCapacityWidget';
 import { WidgetBoard, type Pos, type Size } from './components/WidgetBoard';
 import { DASHBOARD_LIST, SAMPLE_CUSTOMERS, getWidgetTemplates } from './data/mockBankingData';
 import type { ChartDisplayOptions, ChartType, DashboardId } from './types/dashboard';
@@ -37,6 +38,7 @@ import {
   formatValue,
   humanize,
   makeChart,
+  type CreditAssessment,
   type Dataset,
   type Metric,
   type QueryResult,
@@ -47,7 +49,7 @@ const TEMPLATES = getWidgetTemplates();
 const EChartView = lazy(() => import('./components/EChartView').then(module => ({ default: module.EChartView })));
 const DEMO = SAMPLE_CUSTOMERS[0];
 const DEMO_DATE = DEMO.asOfDate;
-const LABELS = { 'oracle-thin': 'Oracle', demo: 'Demo', unavailable: 'Unavailable', unsupported: 'Unavailable', partial: 'Partial' };
+const LABELS = { 'oracle-thin': 'Oracle', 'postgres-snapshot': 'Local snapshot', demo: 'Demo', unavailable: 'Unavailable', unsupported: 'Unavailable', partial: 'Partial' };
 
 type RowFilterOp = 'eq' | 'neq' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte';
 type RowFilter = { id: string; column: string; op: RowFilterOp; value: string };
@@ -148,7 +150,7 @@ function AssistantAnswer({ text }: { text: string }) {
     );
   });
 }
-type HealthState = { oracle: boolean | null; postgres: boolean; redis: boolean; llm: string };
+type HealthState = { oracle: boolean | null; postgres: boolean; redis: boolean; llm: string; reportingBackend?: string; snapshotAt?: string };
 
 const compactViewport = '(max-width: 959px)';
 const DASHBOARD_ICONS = [
@@ -284,6 +286,7 @@ function Result({
           <small className="mono">
             {entry.as_of_date}
             {entry.tool ? ` · ${entry.is_custom ? 'Custom view' : entry.tool}` : ''}
+            {entry.snapshot_at ? ` · imported ${entry.snapshot_at.slice(0, 10)}` : ''}
           </small>
         </span>
         <span className="entry-end">
@@ -300,7 +303,7 @@ function Result({
             />
           )}
           {entry.is_custom && <span className="source">Custom</span>}
-          <span className={'source ' + (entry.source === 'oracle-thin' ? 'live' : '')}>
+          <span className={'source ' + ((entry.source === 'oracle-thin' || entry.source === 'postgres-snapshot') ? 'live' : '')}>
             {LABELS[entry.source]}
           </span>
           <ChevronDown aria-hidden="true" className="entry-arrow" size={14} />
@@ -717,6 +720,7 @@ export default function App() {
   const [compact, setCompact] = useState(() => window.matchMedia(compactViewport).matches);
   const [prompt, setPrompt] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [creditAssessment, setCreditAssessment] = useState<CreditAssessment | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -758,7 +762,7 @@ export default function App() {
   const hasCustomColors = entries.some(item => Boolean(item.gradient?.length || item.colorOverride || (item.seriesColors && Object.keys(item.seriesColors).length)));
   const lastReply = turns.at(-1);
   const bothCollapsed = !navOpen && !chatOpen;
-  const hasDashWidgets = entries.some(entry => entry.dashboardId === dashboardId);
+  const hasDashWidgets = Boolean(creditAssessment) || entries.some(entry => entry.dashboardId === dashboardId);
   const drawer = compact && customer ? (chatOpen ? 'assistant' : navOpen ? 'navigation' : null) : null;
 
   useEffect(() => {
@@ -769,7 +773,9 @@ export default function App() {
       .then(data => {
         const s = data.services ?? {};
         setHealth({
-          oracle: (s.oracle ?? '').startsWith('connected'),
+          oracle: (s.reporting_backend === 'postgres' ? s.reporting : s.oracle ?? '').startsWith('connected'),
+          reportingBackend: s.reporting_backend,
+          snapshotAt: s.snapshot_at,
           postgres: (s.postgres ?? '').startsWith('connected'),
           redis: (s.redis ?? '').startsWith('connected'),
           llm: s.llm ?? '',
@@ -867,6 +873,7 @@ export default function App() {
     request.current = null;
     conversation.current = { ids: [], date: null };
     setTurns([]);
+    setCreditAssessment(null);
     setPrompt('');
     setFilter('');
     setChosenMetric('');
@@ -876,6 +883,7 @@ export default function App() {
   }
 
   function clearBoard() {
+    setCreditAssessment(null);
     setEntries(current => current.filter(item => item.dashboardId !== dashboardId));
     setSizes({});
     setPositions({});
@@ -920,7 +928,7 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({ identifier: id, id_type: identifierType, as_of_date: date }),
       });
-      if (!data.verified || !data.profile) throw new Error('Oracle could not verify this customer.');
+      if (!data.verified || !data.profile) throw new Error('The reporting database could not verify this customer.');
       openCustomer({
         cif: data.cust_no,
         date: data.as_of_date,
@@ -1008,7 +1016,11 @@ export default function App() {
         clearBoard();
       } else if (action.type === 'switch_dashboard' && action.dashboard_id) {
         const target = action.dashboard_id as DashboardId;
-        if (DASHBOARD_LIST.some(d => d.id === target)) setDashboardId(target);
+        if (DASHBOARD_LIST.some(d => d.id === target) && target !== dashboardId) {
+          setCreditAssessment(null);
+          conversation.current = { ids: [], date: null };
+          setDashboardId(target);
+        }
       } else if (action.type === 'set_gradient' && action.palette) {
         const stops = action.palette.filter(value => /^#[0-9a-f]{6}$/i.test(value)).slice(0, 16);
         if (stops.length < 2) continue;
@@ -1109,12 +1121,14 @@ export default function App() {
     setCanvasActive(true);
     if (compact && navOpen) hideNavigation();
     if (id === dashboardId) return;
+    resetConversation();
     setDashboardId(id);
     setReveal(null);
   }
 
   function changeDate() {
     if (!customer || !date || date === customer.date) return;
+    resetConversation();
     conversation.current = { ids: [], date };
     setEntries([]);
     setPositions({});
@@ -1193,9 +1207,7 @@ export default function App() {
     setActivity([]);
     const label = submitted || ids.map(id => metrics.find(item => item.id === id)?.title ?? humanize(id)).join(', ');
     setTurns(current => [...current, { actor: 'You', text: label }]);
-    // Gently slide both sidebars closed so the user watches widgets arrive on the full canvas.
     setNavOpen(false);
-    setChatOpen(false);
 
     const historyPayload = turns.slice(-10).map(t => ({
       role: t.actor === 'You' ? 'user' : 'assistant',
@@ -1223,6 +1235,12 @@ export default function App() {
         }),
       });
       if (request.current !== controller) return;
+      if (result.credit_assessment) {
+        setCreditAssessment(result.credit_assessment);
+        setCanvasActive(true);
+        setReveal({ id: '__credit_capacity__' });
+      }
+      if (result.as_of_date !== customer.date && !result.credit_assessment) setCreditAssessment(null);
       if (result.widget_ids.length) {
         conversation.current = { ids: result.widget_ids, date: result.as_of_date };
       }
@@ -1332,7 +1350,7 @@ export default function App() {
             <div className="connection-list">
               <div className="connection">
                 <span className={'status-dot ' + (health.oracle ? 'live' : '')} />
-                <span>Oracle {health.oracle === null ? 'checking' : health.oracle ? 'connected' : 'unavailable'}</span>
+                <span>{health.reportingBackend === 'postgres' ? 'Local snapshot' : 'Oracle'} {health.oracle === null ? 'checking' : health.oracle ? 'ready' : 'unavailable'}</span>
               </div>
               <div className="connection">
                 <span className={'status-dot ' + (health.postgres ? 'live' : '')} />
@@ -1460,6 +1478,11 @@ export default function App() {
     ),
   }));
 
+  if (creditAssessment && dashboardId === 'customer-360' && 'credit repayment capacity'.includes(filter.trim().toLowerCase())) {
+    tiles.unshift({ id: '__credit_capacity__', title: 'Credit & Repayment Capacity', wide: true, height: 640,
+      content: <CreditCapacityWidget key={JSON.stringify(creditAssessment)} assessment={creditAssessment} busy={busy} onSimulate={text => void ask(text)} /> });
+  }
+
   const analystInitials = customer.name
     .replace(/^(mr|mrs|ms|dr)\.?\s+/i, '')
     .trim()
@@ -1540,8 +1563,10 @@ export default function App() {
         <div className="rail-footer">
           <div className="rail-status">
             <span className={'status-dot ' + (!customer.demo && health.oracle ? 'live' : '')} />
-            <span>{customer.demo ? 'Demo snapshot' : health.oracle ? 'Oracle ADWHS' : 'Oracle offline'}</span>
+            <span>{customer.demo ? 'Demo snapshot' : health.reportingBackend === 'postgres' ? (health.oracle ? 'PostgreSQL snapshot' : 'Snapshot unavailable') : health.oracle ? 'Oracle ADWHS' : 'Oracle offline'}</span>
           </div>
+          <small className="mono" title="Application release">Build 2026.12.23.5</small>
+          {!customer.demo && health.snapshotAt && <small title={health.snapshotAt}>Snapshot {health.snapshotAt.slice(0, 10)}</small>}
 
           <div className="profile-menu-wrap">
             <button
@@ -1753,7 +1778,7 @@ export default function App() {
               <p className="status-error-text">{error}</p>
             ) : (
               <span className="thinking-row">
-                <span>Analyzing Oracle data</span>
+                <span>Analyzing reporting data</span>
                 <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
               </span>
             )}
@@ -1785,7 +1810,7 @@ export default function App() {
                 <img src={rumangoWordmark} alt="Rumango" className="brand-wordmark gate-wordmark" />
               </div>
               <p className="blank-canvas-copy">
-                Choose a dashboard or ask the Assistant to bring live Oracle insights onto this canvas.
+                Choose a dashboard or ask the Assistant to bring banking insights onto this canvas.
               </p>
               <div className="blank-canvas-actions">
                 <button
@@ -1921,7 +1946,7 @@ export default function App() {
             {!turns.length && (
               <div className="intro">
                 <h3>Ask anything</h3>
-                <p>Query live Oracle metrics, request custom charts, ask analytical questions, or recolor any widget.</p>
+                <p>Query banking reports, request custom charts, ask analytical questions, or recolor any widget.</p>
               </div>
             )}
 
@@ -1939,7 +1964,7 @@ export default function App() {
               <div className="thinking-bar" role="status" aria-label="Generating answer">
                 <span className="shimmer-track" />
                 <span className="thinking-row">
-                  <span>Analyzing Oracle records</span>
+                  <span>Analyzing reporting records</span>
                   <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
                 </span>
               </div>
