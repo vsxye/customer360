@@ -133,7 +133,7 @@ def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:
     return {
         "cust_no": cust_no,
         "as_of_date": as_of_date,
-        "source": source_label() if live else profile.get("source", "mock-fallback"),
+        "source": source_label() if live else profile.get("source", "unconfigured"),
         "profile": profile_row,
         "kpis": kpis,
         "accounts": accounts.get("rows", []),

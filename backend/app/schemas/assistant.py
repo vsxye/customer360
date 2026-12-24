@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 DashboardId = Literal[
+    "all-scope",
     "customer-360",
     "ceo",
     "cfo",
@@ -21,9 +22,20 @@ class LangGraphStep(BaseModel):
     detail: str
 
 
+class ReportWidget(BaseModel):
+    id: str = Field(max_length=128)
+    title: str = Field(max_length=200)
+    source: str = Field(default="workspace", max_length=80)
+    tool: str = Field(default="", max_length=64)
+    chart_type: str = Field(default="auto", max_length=32)
+    as_of_date: str = Field(default="", max_length=10)
+    description: str = Field(default="", max_length=4000)
+    rows: list[dict[str, str | int | float | bool | None]] = Field(default_factory=list, max_length=100)
+
+
 class AssistantQueryRequest(BaseModel):
     prompt: str = Field(default="", max_length=2000)
-    dashboard_id: DashboardId = "customer-360"
+    dashboard_id: DashboardId = "all-scope"
     cif: str = Field(default="", max_length=64)
     account_no: str = Field(default="", max_length=64)
     account_id: str = Field(default="", pattern=r"^(?:[0-9a-f]{32})?$")
@@ -51,6 +63,7 @@ class AssistantQueryRequest(BaseModel):
     metric_ids: list[str] = Field(default_factory=list, max_length=16)
     previous_metric_ids: list[str] = Field(default_factory=list, max_length=16)
     conversation_history: list[dict[str, str]] = Field(default_factory=list, max_length=20)
+    report_widgets: list[ReportWidget] = Field(default_factory=list, max_length=16)
     active_widgets: list[dict[str, str]] = Field(default_factory=list, max_length=60)
 
 
@@ -69,6 +82,7 @@ class AssistantQueryResponse(BaseModel):
     ui_actions: list[dict[str, Any]] = Field(default_factory=list)
     custom_widgets: list[dict[str, Any]] = Field(default_factory=list)
     credit_assessment: dict[str, Any] | None = None
+    email_draft: dict[str, Any] | None = None
     as_of_date: date | None = None
     presentation: Literal["chat", "canvas", "confirm", "clarify"] = "chat"
     context: dict[str, str] = Field(default_factory=dict)

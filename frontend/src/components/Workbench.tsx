@@ -1,9 +1,8 @@
+import { applyRowFilters } from '../services/filters';
 import { markNewReply } from './ReplyText';
-import { BankingTools } from './BankingTools';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Bot,
-  CalendarDays,
   ChevronDown,
   FlaskConical,
   LayoutGrid,
@@ -25,7 +24,10 @@ import {
   canRevealProfile,
   isStaffResult,
   fetchJson,
+  streamAssistantQuery,
+  type StreamStage,
   type Choice,
+  type Dataset,
   type Metric,
   type QueryResult,
 } from '../services/bankingWorkbenchApi';
@@ -136,6 +138,8 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
   const [quiet, setQuiet] = useState(false);
   const request = useRef<AbortController | null>(null);
   const [pending, setPending] = useState<Question | null>(null);
+  const [liveStages, setLiveStages] = useState<StreamStage[]>([]);
+  const [liveText, setLiveText] = useState('');
   const [confirm, setConfirm] = useState<{ question: Question; text: string; editing?: Turn } | null>(null);
   const [draftText, setDraft] = useState('');
   const [view, setView] = useState<View>(__C360_TEST_FIXTURE__ ? 'pill' : 'center');
@@ -195,8 +199,47 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
       setNav(!media.matches);
     }
     media.addEventListener('change', changed);
+    const onPinWidget = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ dataset?: Dataset; title?: string; target?: 'same' | 'new'; summary?: string }>).detail;
+      const ds = detail?.dataset;
+      if (!ds) return;
+      const wid = ds.id || 'calc-' + Date.now();
+      const targetMode = detail?.target === 'new' ? 'new' : 'same';
+      const cur = latest.current;
+      const baseWs = targetMode === 'new' ? { ...emptyWorkspace(date), context: { ...cur.context } } : cur;
+      const entry = {
+        ...ds,
+        id: wid,
+        metric_id: ds.metric_id || wid,
+        tile: wid + '-' + Date.now(),
+        question: { prompt: ds.view_prompt || detail?.title || ds.title, label: ds.title },
+        order: baseWs.entries.length,
+      };
+      if (targetMode === 'new') documentRef.current = draft();
+      display({
+        ...baseWs,
+        entries: [...baseWs.entries.filter((e) => e.id !== wid), entry],
+        turns:
+          ds.tool === 'financial-calculator' || detail?.summary
+            ? [
+                ...baseWs.turns,
+                {
+                  question: { prompt: 'Calculate ' + (detail?.title || ds.title), label: detail?.title || ds.title },
+                  text: (detail?.summary || ds.description || ds.title) + (ds.scope_note ? '\n' + ds.scope_note : ''),
+                  datasets: [ds],
+                  at: new Date().toISOString(),
+                  method: 'scenario' as const,
+                },
+              ]
+            : baseWs.turns,
+        previous_metric_ids: [wid],
+      });
+      setView('side');
+    };
+    window.addEventListener('c360:pin-widget', onPinWidget);
     return () => {
       media.removeEventListener('change', changed);
+      window.removeEventListener('c360:pin-widget', onPinWidget);
       request.current?.abort();
     };
   }, []);
@@ -261,6 +304,8 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
     request.current = null;
     setOpening(false);
     setPending(null);
+    setLiveStages([]);
+    setLiveText('');
     setQuiet(false);
   }
   function display(next: Workspace) {
@@ -285,7 +330,7 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
     if (!available.includes(target)) return;
     if (target === dashboard && !initialize) {
       if (opening) stop();
-      if (hasResults) setView('pill');
+      setView('center');
       if (compact) setNav(false);
       return;
     }
@@ -311,9 +356,8 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
       initial.context.cif = fixtureIdentity.current.cif;
     if (__C360_TEST_FIXTURE__ && target === 'rm' && !initial.context.rm_id) initial.context.rm_id = fixtureIdentity.current.rm_id;
     navigate(target, initial, undefined, true);
-    if (!__C360_TEST_FIXTURE__ && target !== 'rm' && target !== 'customer-360')
-      requestedOverview.current = target;
-    setView('pill');
+    // Open chat-first on every tab click — never show an empty canvas with a minimized pill.
+    setView('center');
     if (__C360_TEST_FIXTURE__)
       void ask(
         { prompt: 'Show dashboard', ids: overviewIds[target], label: dashboards[target] + ' overview' },
@@ -410,40 +454,60 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
     request.current = ctrl;
     setQuiet(source !== 'chat' || !!question.refresh);
     setPending(savedQuestion(question));
+    setLiveStages([]);
+    setLiveText('');
     setMessage('');
     setConfirm(null);
     if (compact) setNav(false);
     try {
       const { cif, account_id, rm_id, branch_code, currency } = active.context;
-      const result = await fetchJson<QueryResult>(__C360_TEST_FIXTURE__ ? '/assistant/demo' : '/assistant/query', {
-        method: 'POST',
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          prompt: question.prompt,
-          metric_ids: question.ids ?? [],
-          dashboard_id: target,
-          cif,
-          account_id: question.account_id ?? account_id,
-          rm_id,
-          branch_code,
-          currency,
-          ...(__C360_TEST_FIXTURE__ ? { demo: true } : {}),
-          confirm_switch: confirmSwitch,
-          as_of_date: question.refresh?.date ?? active.as_of_date,
-          thread_id: documentRef.current.key,
-          previous_metric_ids: active.previous_metric_ids,
-          active_widgets: active.entries.slice(-60).map((entry) => ({
-            id: entry.id,
-            title: entry.title,
-            metric_id: entry.metric_id ?? entry.id,
-            tile_id: entry.tile,
-            ...viewDescriptor(entry),
-            as_of_date: entry.as_of_date,
-            view_prompt: entry.view_prompt ?? '',
-          })),
-          conversation_history: queryHistory(active.turns, editing),
-        }),
-      });
+      const reqBody = {
+        prompt: question.prompt,
+        metric_ids: question.ids ?? [],
+        dashboard_id: target,
+        cif,
+        account_id: question.account_id ?? account_id,
+        rm_id,
+        branch_code,
+        currency,
+        ...(__C360_TEST_FIXTURE__ ? { demo: true } : {}),
+        confirm_switch: confirmSwitch,
+        as_of_date: question.refresh?.date ?? active.as_of_date,
+        thread_id: documentRef.current.key,
+        previous_metric_ids: active.previous_metric_ids,
+        active_widgets: active.entries.slice(-60).map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          metric_id: entry.metric_id ?? entry.id,
+          tile_id: entry.tile,
+          ...viewDescriptor(entry),
+          as_of_date: entry.as_of_date,
+          view_prompt: entry.view_prompt ?? '',
+        })),
+        report_widgets: /\b(?:e-?mail|mail|pdf|export|report)\b/i.test(question.prompt) ? active.entries.slice(-16).map(entry => ({
+          id: entry.id,
+          title: entry.title,
+          source: entry.source,
+          tool: entry.tool || '',
+          chart_type: String(entry.chartTypeOverride || entry.view || 'auto'),
+          as_of_date: entry.as_of_date,
+          description: (entry.description || entry.scope_note || '').slice(0, 4000),
+          rows: applyRowFilters(entry.rows, entry.rowFilters ?? [], entry.rowSearch ?? '').slice(0, 100),
+        })) : [],
+        conversation_history: queryHistory(active.turns, editing),
+      };
+      const result = __C360_TEST_FIXTURE__
+        ? await fetchJson<QueryResult>('/assistant/demo', {
+            method: 'POST',
+            signal: ctrl.signal,
+            body: JSON.stringify(reqBody),
+          })
+        : await streamAssistantQuery<QueryResult>(
+            reqBody,
+            ctrl.signal,
+            (stage) => setLiveStages((prev) => [...prev.slice(-39), stage]),
+            (token) => setLiveText((prev) => prev + token),
+          );
       if (ctrl.signal.aborted) return;
       if (__C360_TEST_FIXTURE__ ? result.demo !== true : !isStaffResult(result))
         throw new Error('Report source mismatch. The workspace has not been changed.');
@@ -464,7 +528,9 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
       }
       const now = new Date().toISOString();
       const destinationReport =
-        source === 'chat' ? reportDestination(target, result, question, available) : null;
+        source === 'chat' && target !== 'all-scope'
+          ? reportDestination(target, result, question, available)
+          : null;
       const next = applyResult(
         destinationReport ? emptyWorkspace(active.as_of_date) : latest.current,
         destinationReport ? { ...result, context: destinationReport.context } : result,
@@ -620,6 +686,27 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
           <img className="wordmark" src={wordmark} alt="Rumango" />
           <DashboardNav active={dashboard} select={openDashboard} available={available} />
         </div>
+        <div className="view-switch topbar-view-switch" role="group" aria-label="Workspace view">
+          <button
+            type="button"
+            onClick={() => setView('center')}
+            aria-label="Conversation view"
+            aria-pressed={!hasCanvas}
+          >
+            <MessagesSquare />
+            <span>Chat</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setView(view === 'pill' ? 'pill' : 'side')}
+            aria-label="Canvas view"
+            aria-pressed={hasCanvas}
+          >
+            <LayoutGrid />
+            <span>Canvas</span>
+            {hasResults && <b>{state.entries.length + Number(!!state.credit)}</b>}
+          </button>
+        </div>
         <div className="workspace-user">
           {__C360_TEST_FIXTURE__ && (
             <span className="demo-only">
@@ -650,6 +737,19 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
           <>
             {compact && <button className="scrim" aria-label="Close history" onClick={() => setNav(false)} />}
             <aside className="history" aria-label="Past conversations">
+              <button
+                type="button"
+                className="new-chat sidebar-new-chat"
+                aria-label="New conversation"
+                title="New conversation"
+                onClick={() => {
+                  setQuery('');
+                  navigate(dashboard, emptyWorkspace(date));
+                }}
+              >
+                <SquarePen size={15} />
+                <span>New chat</span>
+              </button>
               <div className="history-title">
                 <h2>Past conversations</h2>
                 {saving && (
@@ -715,16 +815,16 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
           </>
         )}
         <main className="workspace" inert={compact && nav}>
-          <div className="context" aria-label="Active context">
-            <div className="context-info">
-              <span>{scope}</span>
-              {context.cif && (
-                <button disabled={!!pending} onClick={() => setModal('accounts')}>
-                  Accounts <ChevronDown size={12} />
-                </button>
-              )}
-              {context.cif && !__C360_TEST_FIXTURE__ && <button onClick={() => setModal('profile')}>Profile</button>}
-              {(context.cif || context.rm_id || context.branch_code || context.currency) && (
+          {(context.cif || context.rm_id || context.branch_code || context.currency) && (
+            <div className="context" aria-label="Active context">
+              <div className="context-info">
+                <span>{scope}</span>
+                {context.cif && (
+                  <button disabled={!!pending} onClick={() => setModal('accounts')}>
+                    Accounts <ChevronDown size={12} />
+                  </button>
+                )}
+                {context.cif && !__C360_TEST_FIXTURE__ && <button onClick={() => setModal('profile')}>Profile</button>}
                 <button
                   aria-label="Clear context"
                   title="Clear context"
@@ -732,45 +832,9 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
                 >
                   <X size={14} />
                 </button>
-              )}
+              </div>
             </div>
-            <div className="view-switch">
-              <button title="Change reporting date" onClick={() => setModal('date')}>
-                <CalendarDays size={14} />
-                <span>{date}</span>
-              </button>
-              <BankingTools />
-              <button
-                className="new-chat"
-                aria-label="New conversation"
-                title="New conversation"
-                onClick={() => {
-                  setQuery('');
-                  navigate(dashboard, emptyWorkspace(date));
-                }}
-              >
-                <SquarePen size={15} />
-                <span>New chat</span>
-              </button>
-              <button
-                onClick={() => setView('center')}
-                aria-label="Conversation view"
-                aria-pressed={!hasCanvas}
-              >
-                <MessagesSquare />
-                <span>Chat</span>
-              </button>
-              <button
-                onClick={() => setView(view === 'pill' ? 'pill' : 'side')}
-                aria-label="Canvas view"
-                aria-pressed={hasCanvas}
-              >
-                <LayoutGrid />
-                <span>Canvas</span>
-                {hasResults && <b>{state.entries.length + Number(!!state.credit)}</b>}
-              </button>
-            </div>
-          </div>
+          )}
           {message && (
             <div className="notice" role="alert">
               <span>{message}</span>
@@ -831,6 +895,8 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
               metrics={metrics}
               catalogLoading={catalogLoading}
               pending={pending}
+              liveStages={liveStages}
+              liveText={liveText}
               draft={draftText}
               setDraft={setDraft}
               submit={(question, editing) => void ask(question, false, dashboard, 'chat', editing)}
@@ -839,6 +905,8 @@ function Scope({ available, session, onLogout, history, settings }: ScopeProps) 
               open={() => setView('side')}
               close={() => setView('pill')}
               center={() => setView('center')}
+              dark={dark}
+              onOpenDate={() => setModal('date')}
             />
           </div>
         </main>

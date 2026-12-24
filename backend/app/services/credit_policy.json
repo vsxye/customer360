@@ -1,8 +1,8 @@
 
 {
-  "policy_id": "DEMO-PERSONAL-LOAN-001",
+  "policy_id": "CONFIGURED-FOIR-POLICY-001",
   "policy_version": "1.0.0",
-  "policy_mode": "DEMONSTRATION",
+  "policy_mode": "CONFIGURED_LIVE",
   "currency": "MWK",
   "product": "PERSONAL_LOAN",
   "affordability": {

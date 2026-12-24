@@ -289,7 +289,7 @@ def _check_workspace(row: SavedConversation, workspace: dict) -> None:
     needs_bank = False
     if context.get("rm_id"):
         boards.add("rm")
-    if row.dashboard_id != "customer-360":
+    if row.dashboard_id not in ("customer-360", "all-scope"):
         boards.add(row.dashboard_id)
     if context.get("branch_code") and row.dashboard_id == "customer-360":
         needs_bank = True

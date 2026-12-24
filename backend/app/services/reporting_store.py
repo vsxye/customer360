@@ -100,6 +100,8 @@ def _read_snapshot(schema: str):
         raise RuntimeError('Unexpected banking snapshot generation')
     if info["catalog_hash"] != catalog_fingerprint():
         prior = {
+            "8af28590859cf883a2004a5dfa8b16aaf341a2fa6cafa4c5bc69dc06705a8da9",
+            "f99c1af9d018dd1c6cdb98d36a3b141219b89d7004fd419fb5596b0dd3d7f4a7",
             "95934abe750680e0de402f44d31e73c11dd2503765e234bd30f7834bd6a77168",
             "109b281a519f82f5320737e0eff3c987e837d12724dddc92a65ee63348e0cc99",
             None,

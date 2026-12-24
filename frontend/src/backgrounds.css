@@ -2,12 +2,10 @@
    stays available in the single-file preview and on isolated networks. */
 :root[data-backdrop] {
   --silk: url('./assets/bg-light.webp');
-  --tide: radial-gradient(ellipse at 8% 80%, #96d4cb, transparent 58%),
-    radial-gradient(ellipse at 96% 10%, #9ebce7, transparent 55%),
-    linear-gradient(120deg, #e0effd, #f0fffd 56%, #b4dcdf);
-  --dawn: radial-gradient(ellipse at 90% 105%, #ffc6a3, transparent 54%),
-    radial-gradient(ellipse at 8% 4%, #c6c4ef, transparent 60%),
-    linear-gradient(148deg, #fbd3cd, #fff1dc 68%, #ecc7cc);
+  --ribbon: url('./assets/wave-ribbon-light.jpg');
+  --crest: url('./assets/wave-crest-light.jpg');
+  --amber: url('./assets/wave-amber-light.jpg');
+  --dune: url('./assets/wave-dune-light.jpg');
   --frost: rgb(255 255 255 / .63);
   --frost-deep: rgb(255 255 255 / .79);
   --frost-panel: rgb(255 255 255 / .36);
@@ -20,12 +18,10 @@
 }
 :root[data-theme=dark][data-backdrop] {
   --silk: linear-gradient(#0d0e1444, #0d0e1472), url('./assets/bg-dark.webp');
-  --tide: radial-gradient(ellipse at 5% 82%, #075957, transparent 58%),
-    radial-gradient(ellipse at 96% 8%, #204781, transparent 55%),
-    linear-gradient(120deg, #081326, #0c212b 56%, #182d42);
-  --dawn: radial-gradient(ellipse at 90% 105%, #883d29, transparent 54%),
-    radial-gradient(ellipse at 8% 4%, #483b7d, transparent 60%),
-    linear-gradient(148deg, #401f3a, #251724 68%, #682e38);
+  --ribbon: linear-gradient(#0a0b1033, #0a0b1058), url('./assets/wave-ribbon-dark.jpg');
+  --crest: linear-gradient(#060a1430, #060a1455), url('./assets/wave-crest-dark.jpg');
+  --amber: linear-gradient(#0d0a092e, #0d0a0952), url('./assets/wave-amber-dark.jpg');
+  --dune: linear-gradient(#0b0c1028, #0b0c1048), url('./assets/wave-dune-dark.jpg');
   --frost: rgb(13 15 22 / .72);
   --frost-deep: rgb(15 16 22 / .87);
   --frost-panel: rgb(255 255 255 / .08);
@@ -37,8 +33,10 @@
   --rim: #eef6ff78;
 }
 :root[data-backdrop=silk] :is(.app, .login), .backdrop-thumb.silk { background-image: var(--silk); }
-:root[data-backdrop=tide] :is(.app, .login), .backdrop-thumb.tide { background-image: var(--tide); }
-:root[data-backdrop=dawn] :is(.app, .login), .backdrop-thumb.dawn { background-image: var(--dawn); }
+:root[data-backdrop=ribbon] :is(.app, .login), .backdrop-thumb.ribbon { background-image: var(--ribbon); }
+:root[data-backdrop=crest] :is(.app, .login), .backdrop-thumb.crest { background-image: var(--crest); }
+:root[data-backdrop=amber] :is(.app, .login), .backdrop-thumb.amber { background-image: var(--amber); }
+:root[data-backdrop=dune] :is(.app, .login), .backdrop-thumb.dune { background-image: var(--dune); }
 :root[data-backdrop] :is(.app, .login), .appearance-settings .backdrop-thumb {
   background-size: cover;
   background-position: center;
@@ -239,7 +237,7 @@ dialog:has(.settings-layout) { width: min(44rem, 94vw); max-height: 93dvh; }
   color: var(--ink); background: var(--surface); border-color: var(--line);
 }
 .settings-layout [role=tabpanel] {
-  overflow: auto; padding: 1.38rem 1.6rem; scrollbar-width: thin; outline-offset: -3px;
+  overflow: auto; padding: 1.38rem 1.6rem; outline-offset: -3px;
 }
 .settings-layout [role=tabpanel] h3 { font-size: 1.22rem; margin: 0 0 1.15rem; }
 .settings-layout .profile-details > div, .preferences label {

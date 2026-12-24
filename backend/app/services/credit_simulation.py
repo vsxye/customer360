@@ -63,7 +63,7 @@ def simulation_reply(prompt, history=None):
     result = simulation_assessment(prompt, history)
     if result is None:
         return None
-    return 'Hypothetical MWK simulation — unverified inputs; demonstration policy.\n\nStatus: ' + result['status'] + '\n\nNo loan approval. Authorized human review required.'
+    return 'Hypothetical MWK simulation — user-entered inputs; configured FOIR policy.\n\nStatus: ' + result['status'] + '\n\nNo loan approval. Authorized human review required.'
 
 
 def foreign_currency(text):

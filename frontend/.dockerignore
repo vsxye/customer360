@@ -11,6 +11,14 @@
 !src/App.tsx
 !src/assets/bg-dark.webp
 !src/assets/bg-light.webp
+!src/assets/wave-amber-dark.jpg
+!src/assets/wave-amber-light.jpg
+!src/assets/wave-crest-dark.jpg
+!src/assets/wave-crest-light.jpg
+!src/assets/wave-dune-dark.jpg
+!src/assets/wave-dune-light.jpg
+!src/assets/wave-ribbon-dark.jpg
+!src/assets/wave-ribbon-light.jpg
 !src/assets/fonts/sfprodisplaybold.otf
 !src/assets/fonts/sfprodisplaymedium.otf
 !src/assets/fonts/sfprodisplayregular.otf
@@ -27,6 +35,7 @@
 !src/components/DecisionEvidence.tsx
 !src/components/Dialog.tsx
 !src/components/EChartView.tsx
+!src/components/EmailCard.tsx
 !src/components/LegalModal.tsx
 !src/components/LoadingStatus.tsx
 !src/components/OverviewPlot.tsx
@@ -66,3 +75,4 @@
 !src/tools.css
 !src/types/dashboard.ts
 !src/vite-env.d.ts
+!src/services/calculationOutput.ts

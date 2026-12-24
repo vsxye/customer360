@@ -19,3 +19,68 @@ dialog.large:has(.tool-panel) { width: min(41rem, 94vw); }
 .check-lines summary span { grid-column:2; color:var(--muted); font-size:.87rem; }
 .check-lines details p { margin:.6rem 0 .2rem 1.6rem; color:var(--ink); font-size:.86rem; }
 .check-lines details[open] svg { transform:rotate(90deg); }
+.situation-chart-card {
+  display: grid;
+  gap: .6rem;
+  padding: .75rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+.situation-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.situation-chart-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: .25rem;
+  padding: .18rem;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.situation-chart-tabs button {
+  padding: .24rem .55rem;
+  font-size: .78rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.situation-chart-tabs button.is-active {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.situation-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .3rem .65rem;
+  font-size: .78rem;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid var(--highlight);
+  background: var(--accent-soft);
+  color: var(--ink);
+  cursor: pointer;
+}
+.situation-pin-btn:hover { filter: brightness(1.06); }
+.tool-widget-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
+.tool-chat-choice {
+  display: grid;
+  gap: .55rem;
+  padding: .75rem;
+  border-radius: 12px;
+  border: 1px solid var(--highlight);
+  background: var(--accent-soft);
+  font-size: .86rem;
+}
+.tool-chat-choice > div { display: flex; flex-wrap: wrap; gap: .45rem; }
+.tool-added-note { color: #10b981; font-weight: 500; }

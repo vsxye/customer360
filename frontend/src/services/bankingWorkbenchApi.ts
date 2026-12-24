@@ -128,6 +128,14 @@ export type Context = {
   branch_code: string;
   currency: string;
 };
+export type AgentSquad = {
+  complexity: 'light' | 'medium' | 'heavy' | string;
+  primary_agents: string[];
+  backing_agents: string[];
+  pairs?: { pair: string; agents: string[]; primary: string; backing: string[] }[];
+  agent_count: number;
+  servers?: string[];
+};
 export type Agent = {
   name: string;
   model: string;
@@ -135,6 +143,7 @@ export type Agent = {
   dashboard_id?: DashboardId;
   tools?: string[];
   language_model?: string | null;
+  squad?: AgentSquad;
 };
 export type Choice = {
   label: string;
@@ -142,6 +151,57 @@ export type Choice = {
   dashboard_id?: DashboardId;
   account_id?: string;
   metric_id?: string;
+};
+
+export type EmailVerificationCheck = {
+  name: string;
+  status: 'pass' | 'warn' | 'fail';
+  detail: string;
+};
+
+export type EmailVerification = {
+  verdict: 'PASS' | 'WARN' | 'BLOCK';
+  checks: EmailVerificationCheck[];
+  issues?: string[];
+  verified_by?: string;
+  llm_reviewed?: boolean;
+};
+
+export type EmailWidgetOption = {
+  id: string;
+  title: string;
+  source?: string;
+  chart_type?: string;
+  tool?: string;
+  row_count?: number;
+  as_of_date?: string;
+  description?: string;
+  rows?: Record<string, Cell>[];
+};
+
+export type EmailDraft = {
+  report_id?: string;
+  filename?: string;
+  size_bytes?: number;
+  download_url?: string;
+  view_url?: string;
+  subject: string;
+  body: string;
+  recipient?: string;
+  cc?: string;
+  cif?: string;
+  needs_email?: boolean;
+  delivery_mode?: string;
+  smtp_configured?: boolean;
+  stage?: string;
+  widget_selection_required?: boolean;
+  available_widgets?: EmailWidgetOption[];
+  selected_widget_ids?: string[];
+  tone?: 'executive' | 'concise' | 'formal' | 'friendly';
+  prompt_context?: string;
+  reports_included?: string[];
+  drafted_by?: string;
+  verification?: EmailVerification;
 };
 
 export type QueryResult = {
@@ -154,6 +214,7 @@ export type QueryResult = {
   account_selection?: 'one' | 'one_or_all' | null;
   demo: boolean;
   credit_assessment?: CreditAssessment | null;
+  email_draft?: EmailDraft | null;
   widget_ids: string[];
   summary: string;
   mode?: string;
@@ -416,6 +477,71 @@ export async function fetchJson<T>(path: string, options: RequestInit = {}): Pro
   if (Number.isSafeInteger(deadline) && deadline > 0 && typeof window !== 'undefined')
     window.dispatchEvent(new CustomEvent('session-idle-until', { detail: deadline }));
   return result as T;
+}
+
+export type StreamStage = {
+  stage: 'thinking' | 'tool_call' | 'retrieved' | 'verifying';
+  label: string;
+  detail: string;
+};
+
+export async function streamAssistantQuery<T>(
+  body: Record<string, unknown>,
+  signal: AbortSignal,
+  onStage: (stage: StreamStage) => void,
+  onToken: (text: string) => void,
+): Promise<T> {
+  const response = await fetch('/api/assistant/stream', {
+    method: 'POST',
+    cache: 'no-store',
+    mode: 'same-origin',
+    credentials: 'same-origin',
+    redirect: 'error',
+    referrerPolicy: 'origin',
+    headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(305000)]),
+  });
+  if (response.status === 401) window.dispatchEvent(new Event('session-expired'));
+  if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream') || !response.body) {
+    return fetchJson<T>('/assistant/query', { method: 'POST', signal, body: JSON.stringify(body) });
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalPayload: T | null = null;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let splitAt = buffer.indexOf('\n\n');
+    while (splitAt !== -1) {
+      const chunk = buffer.slice(0, splitAt);
+      buffer = buffer.slice(splitAt + 2);
+      for (const line of chunk.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const raw = line.slice(5).trim();
+        if (!raw) continue;
+        const event = JSON.parse(raw) as
+          | { type: 'stage'; stage: StreamStage['stage']; label: string; detail: string }
+          | { type: 'token'; text: string }
+          | { type: 'done'; payload: T }
+          | { type: 'error'; message?: string };
+        if (event.type === 'stage') {
+          onStage({ stage: event.stage, label: event.label, detail: event.detail });
+        } else if (event.type === 'token') {
+          onToken(event.text);
+        } else if (event.type === 'done') {
+          finalPayload = event.payload;
+        } else if (event.type === 'error') {
+          throw new Error(event.message || 'The request could not be completed.');
+        }
+      }
+      splitAt = buffer.indexOf('\n\n');
+    }
+  }
+  if (finalPayload === null) throw new Error('The response stream ended unexpectedly.');
+  return finalPayload;
 }
 
 const NUMBER = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });

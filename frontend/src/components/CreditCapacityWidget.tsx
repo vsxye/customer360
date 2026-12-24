@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatValue, type CreditAssessment } from '../services/bankingWorkbenchApi';
 
 const FIELDS = [
@@ -34,6 +34,11 @@ export function CreditCapacityWidget({
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(FIELDS.map(([key]) => [key, String(assessment.inputs?.[key] ?? '')])),
   );
+  useEffect(() => {
+    setValues(
+      Object.fromEntries(FIELDS.map(([key]) => [key, String(assessment.inputs?.[key] ?? '')])),
+    );
+  }, [assessment]);
   const [preferred, setPreferred] = useState<{ data: CreditAssessment; risk: boolean }>();
   const risk = assessment.risk;
   const showRisk = !!risk && (preferred?.data === assessment ? preferred.risk : assessment.focus === 'risk');
@@ -62,7 +67,7 @@ export function CreditCapacityWidget({
             : assessment.source_mode === 'LOCAL_SNAPSHOT'
               ? 'Local PostgreSQL snapshot · verification incomplete'
               : assessment.source_mode === 'LIVE_EVIDENCE'
-                ? 'Live evidence · verification incomplete'
+                ? 'Live Oracle evidence · human review required'
                 : 'Evidence unavailable'}
       </p>
       {typeof assessment.snapshot_at === 'string' && <p>Source snapshot: {assessment.snapshot_at}</p>}
@@ -70,6 +75,19 @@ export function CreditCapacityWidget({
         {assessment.policy_id} v{assessment.policy_version} · {assessment.policy_mode} · {assessment.currency}{' '}
         · {assessment.as_of_date}
       </p>
+      {typeof assessment.income_source === 'string' && (
+        <p style={{ opacity: 0.78, fontSize: '0.88em' }}>
+          Income source: {assessment.income_source}
+          {typeof assessment.obligation_source === 'string'
+            ? ` · Obligations: ${assessment.obligation_source}`
+            : ''}
+        </p>
+      )}
+      {typeof assessment.income_source !== 'string' && typeof assessment.obligation_source === 'string' && (
+        <p style={{ opacity: 0.78, fontSize: '0.88em' }}>
+          Obligations source: {assessment.obligation_source}
+        </p>
+      )}
       {showRisk && risk ? (
         <>
           <p>
@@ -108,8 +126,11 @@ export function CreditCapacityWidget({
                 <dt>{label}</dt>
                 <dd style={{ margin: 0 }}>
                   {typeof assessment[key] === 'number'
-                    ? `${percent ? '' : assessment.currency + ' '}${(assessment[key] as number).toLocaleString(undefined, { maximumFractionDigits: 2 })}${percent ? '%' : ''}`
-                    : 'Unknown'}
+                    ? `${percent ? '' : assessment.currency + ' '}${(assessment[key] as number).toLocaleString('en-US', { maximumFractionDigits: 2 })}${percent ? '%' : ''}`
+                    : (key === 'proposed_emi' || key === 'projected_foir' || key === 'maximum_affordable_principal') &&
+                        typeof assessment.monthly_income === 'number'
+                      ? 'Enter loan terms'
+                      : 'Not in Oracle'}
                 </dd>
               </div>
             ))}

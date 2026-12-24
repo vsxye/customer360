@@ -5,6 +5,7 @@ import type {
   Context,
   CreditAssessment,
   Dataset,
+  EmailDraft,
   QueryResult,
   UiAction,
 } from './bankingWorkbenchApi';
@@ -13,6 +14,7 @@ import { supportsView, validViewType, viewDescriptor } from './reportDisplay.ts'
 import { collectEvidence, type Evidence } from './evidence.ts';
 
 export const dashboards: Record<DashboardId, string> = {
+  'all-scope': 'All Scope',
   'customer-360': 'Customer 360',
   rm: 'RM',
   ceo: 'CEO',
@@ -106,6 +108,7 @@ export type Turn = {
   account_kind?: 'loan' | 'deposit';
   datasets?: Dataset[];
   credit?: CreditAssessment | null;
+  emailDraft?: EmailDraft | null;
   error?: boolean;
   needsIdentifier?: boolean;
   at: string;
@@ -589,6 +592,30 @@ export function applyResult(
       'answer',
       'reporting',
       'custom_view',
+      'identifier_detect',
+      'mcp_router',
+      'mcp_tools',
+      'introspect_route_llm',
+      'introspect_fact_llm',
+      'introspection_verdict',
+      'gateway',
+      'retrieval',
+      'squad_plan',
+      'agent_primary',
+      'agent_backing',
+      'squad_merge',
+      'decompose',
+      'sub_query',
+      'prompt_builder',
+      'schema_check',
+      'oracle_search',
+      'query_planner',
+      'sql_safety',
+      'safe_sql',
+      'numeric_grounding',
+      'context_integrity',
+      'verification_gate',
+      'composer',
     ].includes(step.node),
   );
   const { refresh } = question;
@@ -843,6 +870,7 @@ export function applyResult(
     at,
     datasets: visual ? undefined : [...datasets.values()],
     credit: visual ? undefined : result.credit_assessment,
+    emailDraft: visual ? undefined : result.email_draft || undefined,
   };
   return {
     context,

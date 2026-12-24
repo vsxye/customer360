@@ -4,6 +4,8 @@ import hmac
 import json
 import re
 import secrets
+from datetime import date
+from typing import Any
 
 from flask import Flask, g, jsonify, request
 from flask_cors import CORS
@@ -20,6 +22,7 @@ from app.auth import (
     can_access_report,
     can_open_dashboard,
     current_staff,
+    dashboard_ids,
     init_staff_auth,
     require_auth,
 )
@@ -269,6 +272,362 @@ def create_app() -> Flask:
             }
         )
 
+    @app.get("/api/mcp/status")
+    @require_auth(("admin",))
+    def mcp_status():
+        from app.mcp.client import check_all_mcp_servers
+
+        if not settings.mcp_enabled:
+            return jsonify({"enabled": False, "all_healthy": False, "servers": {}})
+        return jsonify({"enabled": True, **check_all_mcp_servers()})
+
+    @app.get("/api/reports/pdf/<report_id>")
+    @require_auth()
+    def get_report_pdf(report_id: str):
+        from flask import Response
+
+        from app.mcp.email_server import load_report_pdf
+
+        loaded = load_report_pdf(report_id)
+        if loaded is None:
+            return jsonify({"message": "PDF report not found or expired."}), 404
+        pdf_bytes, meta = loaded
+        if meta.get("cif"):
+            if not can_access_customer(str(meta["cif"])):
+                return jsonify({"message": "Your role does not have access to this customer."}), 403
+        fname = str(meta.get("filename") or "customer_report.pdf")
+        disp = "attachment" if request.args.get("download") == "1" else "inline"
+        resp = Response(pdf_bytes, mimetype="application/pdf")
+        resp.headers["Content-Disposition"] = f'{disp}; filename="{fname}"'
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp
+
+    @app.post("/api/email/prepare")
+    @require_auth()
+    def prepare_email():
+        from app.mcp.client import call_mcp_tool
+        from app.mcp.email_server import extract_email_from_text
+
+        data = request.get_json(silent=True) or {}
+        cif = str(data.get("cif") or "").strip()
+        as_of = str(data.get("as_of_date") or "2025-12-31").strip()
+        recipient = str(data.get("recipient") or "").strip() or (extract_email_from_text(str(data.get("prompt") or "")) or "")
+        if not cif or not re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9-]{1,64}", cif):
+            return jsonify({"message": "Provide a valid CIF to generate the report PDF."}), 400
+        if not can_access_customer(cif):
+            return jsonify({"message": "Your role does not have access to this customer."}), 403
+        operator = current_staff() or {}
+        ctx = {
+            "user": operator.get("username") or "staff",
+            "roles": list(operator.get("roles") or ()),
+            "allowed_cifs": list(operator.get("allowed_cifs") or ()),
+            "request_id": secrets.token_hex(8),
+            "skill_id": "all-scope",
+            "dashboard_id": "all-scope",
+            "as_of_date": as_of,
+            "cif": cif,
+        }
+        res = call_mcp_tool(
+            "mcp-email",
+            "generate_customer_report_pdf",
+            {"cif": cif, "as_of_date": as_of},
+            caller_ctx=ctx,
+            timeout=45.0,
+        )
+        payload = (res.get("data") or {}) if res.get("ok") else {}
+        if not payload.get("ok"):
+            return jsonify({"message": str(payload.get("error") or res.get("error") or "Failed to generate PDF report.")}), 502
+        return jsonify({**payload, "cif": cif, "recipient": recipient, "needs_email": not bool(recipient)})
+
+    @app.post("/api/email/compose-bundle")
+    @require_auth()
+    def compose_email_bundle():
+        from app.mcp.client import call_mcp_tool
+        from app.services.private_profile import public_data
+
+        operator = current_staff() or {}
+        roles = set(operator.get("roles") or ())
+        if not roles.intersection({"admin", "bank_reporting", "customer_360_all"}):
+            return jsonify({"message": "Your role cannot prepare report emails."}), 403
+
+        data = request.get_json(silent=True) or {}
+        cif = str(data.get("cif") or "").strip()
+        if cif and not can_access_customer(cif):
+            return jsonify({"message": "Your role does not have access to this customer."}), 403
+        as_of = str(data.get("as_of_date") or "2025-12-31").strip()
+        prompt_text = str(data.get("prompt") or "Prepare customer-focused banking report email").strip()
+        recipient = str(data.get("recipient") or "").strip()
+        tone = str(data.get("tone") or "executive").strip().lower()
+        widgets = data.get("widgets") if isinstance(data.get("widgets"), list) else []
+        selected_ids = {str(x) for x in (data.get("selected_widget_ids") or []) if x}
+        chosen = [w for w in widgets if isinstance(w, dict) and (not selected_ids or str(w.get("id") or "") in selected_ids)][:16]
+
+        bundles = [{
+            "id": str(w.get("id") or ""),
+            "title": str(w.get("title") or "Workspace widget"),
+            "source": str(w.get("source") or "workspace"),
+            "chart_type": str(w.get("chart_type") or "auto"),
+            "tool": str(w.get("tool") or ""),
+            "row_count": len(w.get("rows") or []),
+            "highlights": [str(w.get("description") or "").strip(), f"As of {w.get('as_of_date') or as_of}"],
+            "rows": public_data((w.get("rows") or [])[:40]),
+        } for w in chosen]
+
+        ctx = {
+            "user": operator.get("username") or "staff",
+            "roles": list(roles),
+            "allowed_cifs": list(operator.get("allowed_cifs") or ()),
+            "request_id": secrets.token_hex(8),
+            "skill_id": "all-scope",
+            "dashboard_id": "all-scope",
+            "as_of_date": as_of,
+            "cif": cif,
+        }
+        title = (
+            bundles[0]["title"]
+            if len(bundles) == 1
+            else (f"Chat Report Bundle ({len(bundles)} Widgets)" if bundles else (f"Customer Brief - CIF {cif}" if cif else "Executive Email Brief"))
+        )
+        pdf_res = call_mcp_tool(
+            "mcp-email",
+            "generate_bundle_report_pdf",
+            {
+                "title": title,
+                "bundles": bundles,
+                "as_of_date": as_of,
+                "cif": cif,
+                "prompt_note": prompt_text[:500],
+            },
+            caller_ctx=ctx,
+            timeout=45.0,
+        )
+        pdf_data = (pdf_res.get("data") or {}) if pdf_res.get("ok") else {}
+        if not pdf_data.get("ok"):
+            return jsonify({"message": str(pdf_data.get("error") or pdf_res.get("error") or "Failed to build PDF.")}), 502
+
+        wr_res = call_mcp_tool(
+            "mcp-email-writer",
+            "draft_email_content",
+            {
+                "prompt": prompt_text,
+                "recipient": recipient,
+                "as_of_date": as_of,
+                "report_bundles": bundles,
+                "cif": cif,
+                "tone": tone,
+            },
+            caller_ctx=ctx,
+            timeout=50.0,
+        )
+        wr_data = (wr_res.get("data") or {}) if wr_res.get("ok") else {}
+        draft_subject = str(wr_data.get("subject") or f"{title} ({as_of})")
+        draft_body = str(wr_data.get("body") or "Hello,\n\nPlease review the attached PDF report.\n\nRegards,\nRumango Customer 360 Workspace")
+
+        ver_res = call_mcp_tool(
+            "mcp-email-verifier",
+            "verify_email_draft",
+            {
+                "prompt": prompt_text,
+                "subject": draft_subject,
+                "body": draft_body,
+                "recipient": recipient,
+                "report_bundles": bundles,
+                "has_pdf": True,
+                "pdf_filename": str(pdf_data.get("filename") or ""),
+                "pdf_size_bytes": int(pdf_data.get("size_bytes") or 0),
+                "require_recipient": False,
+                "require_pdf": True,
+            },
+            caller_ctx=ctx,
+            timeout=30.0,
+        )
+        ver_data = (ver_res.get("data") or {}) if ver_res.get("ok") else {"verdict": "WARN", "checks": [], "issues": ["Verifier unavailable."]}
+        return jsonify({
+            "ok": True,
+            "draft": {
+                **{k: pdf_data[k] for k in ("report_id", "filename", "size_bytes", "download_url", "view_url") if k in pdf_data},
+                "subject": str(ver_data.get("sanitized_subject") or draft_subject),
+                "body": str(ver_data.get("sanitized_body") or draft_body),
+                "cif": cif,
+                "recipient": recipient,
+                "needs_email": not bool(recipient),
+                "stage": "compose" if recipient else "ask_email",
+                "widget_selection_required": False,
+                "available_widgets": widgets,
+                "selected_widget_ids": [str(b.get("id") or "") for b in bundles if b.get("id")],
+                "tone": tone,
+                "prompt_context": prompt_text[:1000],
+                "delivery_mode": pdf_data.get("delivery_mode", "local-outbox"),
+                "smtp_configured": bool(pdf_data.get("smtp_configured", False)),
+                "reports_included": [b["title"] for b in bundles],
+                "drafted_by": f"mcp-email-writer ({wr_data.get('model', 'qwen')})",
+                "verification": {
+                    "verdict": str(ver_data.get("verdict") or "WARN"),
+                    "checks": ver_data.get("checks") or [],
+                    "issues": ver_data.get("issues") or [],
+                    "verified_by": "mcp-email-verifier",
+                    "llm_reviewed": bool(ver_data.get("llm_reviewed")),
+                },
+            },
+        })
+
+    @app.post("/api/email/send")
+    @require_auth()
+    def send_email():
+        import base64
+
+        from app.db.models import DashboardAuditLog
+        from app.db.session import SessionLocal
+        from app.mcp.client import call_mcp_tool
+
+        operator = current_staff() or {}
+        roles = set(operator.get("roles") or ())
+        if not roles.intersection({"admin", "bank_reporting", "customer_360_all"}):
+            return jsonify({"message": "Your role cannot dispatch report emails."}), 403
+
+        uploaded_b64 = None
+        uploaded_name = None
+        if request.content_type and "multipart/form-data" in request.content_type:
+            to_email = str(request.form.get("to_email") or "").strip()
+            cc_emails = str(request.form.get("cc_emails") or "").strip()
+            subject = str(request.form.get("subject") or "").strip()
+            body_text = str(request.form.get("body") or "").strip()
+            report_id = str(request.form.get("report_id") or "").strip()
+            confirmed = str(request.form.get("confirmed") or "").lower() in {"1", "true", "yes"}
+            fobj = request.files.get("pdf")
+            if fobj and fobj.filename:
+                raw = fobj.read(10 * 1024 * 1024 + 1)
+                if len(raw) > 10 * 1024 * 1024 or not raw.startswith(b"%PDF-"):
+                    return jsonify({"message": "Uploaded attachment must be a valid PDF under 10 MB."}), 400
+                uploaded_b64 = base64.b64encode(raw).decode("ascii")
+                uploaded_name = fobj.filename
+        else:
+            data = request.get_json(silent=True) or {}
+            to_email = str(data.get("to_email") or "").strip()
+            cc_emails = str(data.get("cc_emails") or "").strip()
+            subject = str(data.get("subject") or "").strip()
+            body_text = str(data.get("body") or "").strip()
+            report_id = str(data.get("report_id") or "").strip()
+            confirmed = bool(data.get("confirmed"))
+
+        ctx = {
+            "user": operator.get("username") or "staff",
+            "roles": list(roles),
+            "allowed_cifs": list(operator.get("allowed_cifs") or ()),
+            "request_id": secrets.token_hex(8),
+            "skill_id": "all-scope",
+            "dashboard_id": "all-scope",
+        }
+        # Independent server-side verification gate via mcp-email-verifier before dispatch
+        ver_res = call_mcp_tool(
+            "mcp-email-verifier",
+            "verify_email_draft",
+            {
+                "subject": subject,
+                "body": body_text,
+                "recipient": to_email,
+                "cc_emails": cc_emails,
+                "has_pdf": bool(uploaded_b64 or report_id),
+                "pdf_filename": uploaded_name or ("report.pdf" if report_id else ""),
+                "pdf_size_bytes": len(uploaded_b64) * 3 // 4 if uploaded_b64 else (1024 if report_id else 0),
+                "require_recipient": True,
+                "require_pdf": True,
+            },
+            caller_ctx=ctx,
+            timeout=25.0,
+        )
+        ver_data = (ver_res.get("data") or {}) if ver_res.get("ok") else {}
+        if not ver_res.get("ok") or not ver_data.get("ok") or ver_data.get("verdict") not in {"PASS", "WARN", "BLOCK"}:
+            return jsonify(message="Email verification is unavailable. Please retry; nothing was sent."), 503
+        if ver_data.get("verdict") == "BLOCK":
+            return jsonify({
+                "message": "; ".join(ver_data.get("issues") or ["Email blocked by verification gate."]),
+                "verification": ver_data,
+            }), 400
+        safe_subject = str(ver_data.get("sanitized_subject") or subject)
+        safe_body = str(ver_data.get("sanitized_body") or body_text)
+
+        res = call_mcp_tool(
+            "mcp-email",
+            "send_prepared_email",
+            {
+                "to_email": to_email,
+                "cc_emails": cc_emails,
+                "subject": safe_subject,
+                "body": safe_body,
+                "report_id": report_id,
+                "confirmed": confirmed,
+                "uploaded_pdf_b64": uploaded_b64,
+                "uploaded_filename": uploaded_name,
+            },
+            caller_ctx=ctx,
+            timeout=35.0,
+        )
+        payload = (res.get("data") or {}) if res.get("ok") else (res.get("data") or {})
+        if not res.get("ok") or not payload.get("ok"):
+            return jsonify({"message": str(payload.get("message") or payload.get("error") or res.get("error") or "Email failed.")}), 400
+        try:
+            with SessionLocal.begin() as db:
+                db.add(
+                    DashboardAuditLog(
+                        thread_id="email-" + str(payload.get("dispatch_id") or secrets.token_hex(8)),
+                        dashboard_id="all-scope",
+                        cif="",
+                        prompt=json.dumps({
+                            "action": "email_dispatch",
+                            "delivery_mode": payload.get("delivery_mode"),
+                            "recipient_hash": payload.get("recipient_hash"),
+                            "attachment_bytes": payload.get("attachment_bytes"),
+                            "staff_id": operator.get("id"),
+                        }),
+                        matched_widgets="mcp-email",
+                        used_fallback=False,
+                    )
+                )
+        except Exception:
+            app.logger.warning("Email audit record unavailable")
+        return jsonify(payload)
+
+    @app.get("/api/mcp/tools")
+    @require_auth(("admin",))
+    def mcp_tools():
+        from app.mcp.registry import MCP_SERVERS, SKILL_REGISTRY, TOOL_REGISTRY
+
+        return jsonify(
+            {
+                "servers": [
+                    {
+                        "name": s.name,
+                        "title": s.title,
+                        "purpose": s.purpose,
+                        "trust_boundary": s.trust_boundary,
+                    }
+                    for s in MCP_SERVERS.values()
+                ],
+                "skills": [
+                    {
+                        "id": sk.id,
+                        "name": sk.name,
+                        "servers": list(sk.servers),
+                        "primary_tools": list(sk.primary_tools),
+                        "introspection_focus": sk.introspection_focus,
+                    }
+                    for sk in SKILL_REGISTRY.values()
+                ],
+                "tools": [
+                    {
+                        "name": t.name,
+                        "server": t.server,
+                        "scope": t.scope,
+                        "required_roles": list(t.required_roles),
+                        "description": t.description,
+                    }
+                    for t in TOOL_REGISTRY.values()
+                ],
+            }
+        )
+
     @app.get("/api/schema/summary")
     @require_auth(("admin",))
     def oracle_schema_info():
@@ -470,18 +829,32 @@ def create_app() -> Flask:
     @app.get("/api/dashboards/<dashboard_id>/metrics")
     @require_auth()
     def dashboard_metrics(dashboard_id):
-        ids = DASHBOARD_ALL_WIDGETS.get(dashboard_id)
-        if ids is None:
-            return jsonify({"message": "Unknown dashboard."}), 404
         catalog = metric_catalog()
         demo = request.args.get("demo") == "true" and settings.developer_fixtures
-        ids = [
-            wid
-            for wid in ids
-            if demo
-            or (can_open_dashboard(dashboard_id) and can_access_report(catalog[wid]["scope"], wid))
-        ]
-        scope, scope_label = DASHBOARD_SCOPES.get(dashboard_id, ("bank", "Bank-wide"))
+        if dashboard_id == "all-scope":
+            operator = current_staff() or {}
+            permitted = [d for d in dashboard_ids(operator) if d != "all-scope" and d in DASHBOARD_ALL_WIDGETS]
+            seen: set[str] = set()
+            ids = []
+            for d in permitted:
+                for wid in DASHBOARD_ALL_WIDGETS[d]:
+                    if wid in seen or wid not in catalog:
+                        continue
+                    if demo or can_access_report(catalog[wid]["scope"], wid):
+                        seen.add(wid)
+                        ids.append(wid)
+            scope, scope_label = ("all", "All Scope")
+        else:
+            raw_ids = DASHBOARD_ALL_WIDGETS.get(dashboard_id)
+            if raw_ids is None:
+                return jsonify({"message": "Unknown dashboard."}), 404
+            ids = [
+                wid
+                for wid in raw_ids
+                if demo
+                or (can_open_dashboard(dashboard_id) and can_access_report(catalog[wid]["scope"], wid))
+            ]
+            scope, scope_label = DASHBOARD_SCOPES.get(dashboard_id, ("bank", "Bank-wide"))
         return jsonify(
             {
                 "dashboard_id": dashboard_id,
@@ -501,6 +874,21 @@ def create_app() -> Flask:
     @app.get("/api/dashboards/<dashboard_id>/overview")
     @require_auth()
     def dashboard_overview(dashboard_id: str):
+        if dashboard_id == "all-scope":
+            try:
+                ov_date = parse_iso_date(request.args.get("as_of_date")).isoformat()
+            except ValueError:
+                return jsonify({"message": "Use an as-of date in YYYY-MM-DD format."}), 400
+            return jsonify(
+                {
+                    "dashboard_id": "all-scope",
+                    "scope": "all",
+                    "scope_label": "All Scope",
+                    "as_of_date": ov_date,
+                    "datasets": {},
+                    "widget_ids": [],
+                }
+            )
         ids = DASHBOARD_ALL_WIDGETS.get(dashboard_id)
         if ids is None:
             return jsonify({"message": "Unknown dashboard."}), 404
@@ -565,13 +953,77 @@ def create_app() -> Flask:
     def assistant_query():
         return handle_assistant_query(demo_mode=False)
 
+    @app.post("/api/assistant/stream")
+    @require_auth()
+    def assistant_stream():
+        import queue
+        import threading
+        import time as _time
+
+        from flask import Response, copy_current_request_context, stream_with_context
+
+        events: queue.Queue = queue.Queue()
+        done_flag = object()
+        captured_staff = current_staff()
+        captured_idle = g.get("staff_idle_until")
+
+        def emit(event: dict[str, Any]) -> None:
+            events.put(event)
+
+        @copy_current_request_context
+        def worker():
+            try:
+                if captured_staff is not None:
+                    g.staff_identity = captured_staff
+                if captured_idle is not None:
+                    g.staff_idle_until = captured_idle
+                resp = handle_assistant_query(demo_mode=False, emit=emit)
+                flask_resp = app.make_response(resp)
+                payload = flask_resp.get_json(silent=True) or {}
+                if flask_resp.status_code >= 400:
+                    events.put({"type": "error", "status": flask_resp.status_code, "message": payload.get("message") or payload.get("error") or "Request failed."})
+                    return
+                text = str(payload.get("summary") or "")
+                if text:
+                    # Stream verified text smoothly word-by-word for a live typing effect.
+                    chunks = re.findall(r"\S+\s*|\n", text)
+                    step = max(1, len(chunks) // 90)
+                    for i in range(0, len(chunks), step):
+                        events.put({"type": "token", "text": "".join(chunks[i : i + step])})
+                        _time.sleep(0.018)
+                events.put({"type": "done", "payload": payload})
+            except Exception as exc:
+                events.put({"type": "error", "status": 500, "message": f"Stream error ({type(exc).__name__})."})
+            finally:
+                events.put(done_flag)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+        def generate():
+            while True:
+                item = events.get()
+                if item is done_flag:
+                    break
+                yield f"data: {json.dumps(item, default=str, separators=(',', ':'))}\n\n"
+
+        return Response(
+            stream_with_context(generate()),
+            mimetype="text/event-stream",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     if settings.developer_fixtures:
         @app.post("/api/assistant/demo")
         @require_auth()
         def assistant_demo():
             return handle_assistant_query(demo_mode=True)
 
-    def handle_assistant_query(demo_mode: bool):
+    def handle_assistant_query(demo_mode: bool, emit=None):
+        _emit = emit or (lambda _e: None)
+        _emit({"type": "stage", "stage": "thinking", "label": "Thinking", "detail": "Understanding your request & checking scope…"})
         try:
             body = AssistantQueryRequest.model_validate(request.get_json(silent=True) or {})
         except ValidationError as exc:
@@ -606,6 +1058,106 @@ def create_app() -> Flask:
         if date_cond.error:
             return jsonify({"message": date_cond.error}), 400
         reporting_date = date_cond.as_of_date
+
+        # Fast-path pure UI modifications (chart types, colors, theme, size, legend, grid, clear board)
+        # immediately — never spin up multi-agent squads, LLMs, or live Oracle queries for UI edits.
+        from app.mcp.squad import is_email_request
+        from app.services.ui_action_parser import parse_ui_actions
+
+        if not is_email_request(body.prompt):
+            ui_actions, _ui_rem, is_pure_ui = parse_ui_actions(body.prompt, body.active_widgets)
+            if ui_actions and is_pure_ui:
+                _emit({"type": "stage", "stage": "thinking", "label": "UI Controller", "detail": "Applying UI update directly (skipped agents & Oracle)."})
+                resp = jsonify(
+                    AssistantQueryResponse(
+                        widget_ids=[],
+                        used_fallback=False,
+                        confidence=1.0,
+                        summary=format_ui_action_summary(ui_actions),
+                        thread_id=body.thread_id,
+                        model="instant-ui-parser",
+                        agent={
+                            "name": "UI Controller",
+                            "dashboard_id": body.dashboard_id,
+                            "model": "instant-ui-parser",
+                            "status": "complete",
+                        },
+                        context={"cif": body.cif or ""},
+                        choices=[],
+                        presentation="canvas",
+                        demo=demo_mode,
+                        mode="ui_action",
+                        trace=[
+                            LangGraphStep(
+                                node="ui_action",
+                                status="ok",
+                                detail=f"Applied {len(ui_actions)} UI modification(s) directly in fast path (no Oracle/LLM calls).",
+                            )
+                        ],
+                        datasets={},
+                        ui_actions=ui_actions,
+                        custom_widgets=[],
+                        as_of_date=reporting_date,
+                    ).model_dump(mode="json")
+                )
+                resp.headers["Cache-Control"] = "no-store"
+                return resp
+
+        if (body.dashboard_id == "all-scope" or is_email_request(body.prompt)) and not demo_mode:
+            from app.mcp.squad import run_agent_squad
+
+            operator = current_staff() or {}
+            allowed = [d for d in dashboard_ids(operator) if d != "all-scope"]
+            caller_ctx = {
+                "user": operator.get("username") or "staff",
+                "roles": list(operator.get("roles") or ()),
+                "allowed_cifs": list(operator.get("allowed_cifs") or ()),
+                "request_id": secrets.token_hex(8),
+                "snapshot_id": "",
+            }
+            sq = run_agent_squad(
+                prompt=body.prompt,
+                as_of_date=reporting_date.isoformat(),
+                allowed_desks=allowed,
+                caller_ctx=caller_ctx,
+                cif=body.cif or "",
+                conversation_history=body.conversation_history,
+                report_widgets=[w.model_dump() for w in body.report_widgets],
+                emit=_emit,
+            )
+            sq_info = sq["squad"]
+            resp = jsonify(
+                AssistantQueryResponse(
+                    widget_ids=sq.get("widget_ids") or [],
+                    used_fallback=False,
+                    confidence=sq["confidence"],
+                    summary=sq["summary"],
+                    thread_id=body.thread_id,
+                    model=f"all-scope-squad-{sq_info['complexity']}",
+                    agent={
+                        "name": "All Scope Squad",
+                        "dashboard_id": "all-scope",
+                        "model": f"{sq_info['complexity']} · {sq_info['agent_count']} agents",
+                        "status": "complete",
+                        "squad": sq_info,
+                    },
+                    context=sq.get("context") or {"cif": body.cif or ""},
+                    choices=sq.get("choices") or [],
+                    presentation=sq.get("presentation") or "chat",
+                    demo=False,
+                    mode=sq["mode"],
+                    trace=sq["trace"],
+                    datasets=sq.get("datasets") or {},
+                    ui_actions=sq.get("ui_actions") or [],
+                    custom_widgets=sq.get("custom_widgets") or [],
+                    credit_assessment=sq.get("credit_assessment"),
+                    email_draft=sq.get("email_draft"),
+                    as_of_date=date.fromisoformat(sq["as_of_date"]),
+                ).model_dump(mode="json")
+            )
+            resp.headers["Cache-Control"] = "no-store"
+            return resp
+
         turn = Turn(body, demo_mode, reporting_date)
         clean = turn.prepare()
         agent = AGENTS[body.dashboard_id]
@@ -751,6 +1303,14 @@ def create_app() -> Flask:
             validate_existing=bool(CURRENT_SNAPSHOT.get())
             or (not demo_mode and is_reporting_configured()),
         )
+        if turn.id_detection_note:
+            trace.append(
+                LangGraphStep(
+                    node="identifier_detect",
+                    status="ok",
+                    detail=turn.id_detection_note,
+                )
+            )
         if turn.message:
             return reply_early()
         if widget_ids or credit_intent != "NONE":
@@ -1006,6 +1566,7 @@ def create_app() -> Flask:
             )
             ui_actions = []
         elif datasets:
+            _emit({"type": "stage", "stage": "retrieved", "label": "Information retrieved", "detail": f"Live reporting query returned {len(datasets)} dataset(s)."})
             ready = sum(
                 data["source"] in (REPORT_SOURCES | {"partial"}) for data in datasets.values()
             )
@@ -1095,6 +1656,131 @@ def create_app() -> Flask:
             data["analysis_measure"] = data.get("primary_measure") or REPORT_MEASURES.get(
                 data.get("tool")
             )
+        dynamic_retrieval = None
+        if (
+            settings.mcp_enabled
+            and not demo_mode
+            and not credit_assessment
+            and not (pure_ui_command and ui_actions)
+        ):
+            from app.mcp.orchestrator import (
+                run_multi_agent_retrieval,
+                should_run_dynamic_retrieval,
+            )
+
+            if should_run_dynamic_retrieval(
+                body.prompt,
+                dashboard_id=agent.dashboard,
+                needs_clarification=needs_metric_clarification,
+                is_conversational=is_conversational,
+                has_datasets=bool(datasets),
+                has_widget_ids=bool(widget_ids),
+                has_ui_actions=bool(ui_actions),
+                used_fallback=used_fallback,
+            ):
+                operator = current_staff() or {}
+                caller_ctx = {
+                    "user": operator.get("username") or "staff",
+                    "roles": list(operator.get("roles") or ()),
+                    "allowed_cifs": list(operator.get("allowed_cifs") or ()),
+                    "request_id": secrets.token_hex(8),
+                    "snapshot_id": "",
+                    "skill_id": agent.dashboard,
+                    "dashboard_id": agent.dashboard,
+                    "as_of_date": reporting_date.isoformat(),
+                    "cif": body.cif or "",
+                    "conversation_summary": " | ".join(
+                        str(t.get("content") or "")[:90]
+                        for t in (body.conversation_history or [])[-3:]
+                        if t.get("role") == "user"
+                    ),
+                }
+                dynamic_retrieval = run_multi_agent_retrieval(
+                    prompt=body.prompt,
+                    dashboard_id=agent.dashboard,
+                    as_of_date=reporting_date.isoformat(),
+                    caller_ctx=caller_ctx,
+                    conversation_history=body.conversation_history,
+                    emit=_emit,
+                )
+                if dynamic_retrieval:
+                    summary = dynamic_retrieval["summary"]
+                    turn.choices = dynamic_retrieval["choices"] or turn.choices
+                    turn.presentation = "chat"
+                    needs_metric_clarification = False
+                    if re.search(
+                        r"(?i)\b(?:find|search|look ?up)\s+(?:the\s+)?(?:branch|rm|relationship manager)\s+[A-Za-z]"
+                        r"|\b(?:how many|total number of|count of)\s+(?:branches|active loans|loans|customers|rms|relationship managers|accounts)\b",
+                        body.prompt,
+                    ) and int(dynamic_retrieval.get("part_count") or 1) == 1:
+                        datasets = {}
+                        widget_ids = []
+                    elif int(dynamic_retrieval.get("part_count") or 1) >= 2 and not (
+                        datasets and re.search(r"(?i)\bshow\b", body.prompt)
+                    ):
+                        datasets = {}
+                        widget_ids = []
+                    mode = dynamic_retrieval["mode"]
+                    trace = [t for t in trace if t.node != "answer"] + dynamic_retrieval["trace"]
+                    confidence = 0.9 if dynamic_retrieval["verdict"] == "PASS" else 0.72
+
+        introspection_meta = None
+        if settings.mcp_enabled and settings.introspection_enabled and not demo_mode and not dynamic_retrieval:
+            from app.mcp.introspection import run_mcp_introspection
+
+            operator = current_staff() or {}
+            caller_ctx = {
+                "user": operator.get("username") or "staff",
+                "roles": list(operator.get("roles") or ()),
+                "allowed_cifs": list(operator.get("allowed_cifs") or ()),
+                "request_id": secrets.token_hex(8),
+                "skill_id": agent.dashboard,
+                "dashboard_id": agent.dashboard,
+                "as_of_date": reporting_date.isoformat(),
+                "cif": body.cif or "",
+                "snapshot_id": next(
+                    (
+                        str(d["snapshot_id"])
+                        for d in datasets.values()
+                        if d.get("snapshot_id")
+                    ),
+                    "",
+                ),
+                "conversation_summary": " | ".join(
+                    str(t.get("content") or "")[:90]
+                    for t in (body.conversation_history or [])[-3:]
+                    if t.get("role") == "user"
+                ),
+            }
+            introspection_meta = run_mcp_introspection(
+                prompt=body.prompt,
+                specialist_id=agent.dashboard,
+                widget_ids=widget_ids,
+                credit_intent=credit_intent,
+                ui_actions=ui_actions,
+                datasets=datasets,
+                credit_assessment=credit_assessment,
+                summary=summary,
+                caller_ctx=caller_ctx,
+                as_of_date=reporting_date.isoformat(),
+                cif=body.cif or "",
+                emit=_emit,
+            )
+            trace.extend(introspection_meta["steps"])
+        elif dynamic_retrieval:
+            introspection_meta = {
+                "verdict": dynamic_retrieval["verdict"],
+                "servers": dynamic_retrieval.get("servers") or [
+                    "mcp-gateway",
+                    "mcp-retrieval",
+                    "mcp-query-planner",
+                    "mcp-oracle-search",
+                    "mcp-reporting",
+                    "mcp-verification",
+                ],
+                "connector_mode": dynamic_retrieval["connector_mode"],
+                "elapsed_ms": dynamic_retrieval["elapsed_ms"],
+            }
         # Record the operation without saving free-form text or client-provided demo traffic.
         audit_ref = None
         try:
@@ -1136,6 +1822,13 @@ def create_app() -> Flask:
                         source_mode=credit_assessment.get("source_mode"),
                         policy=credit_assessment.get("policy_id"),
                         policy_version=credit_assessment.get("policy_version"),
+                    )
+                if introspection_meta:
+                    audit.update(
+                        mcp_verdict=introspection_meta.get("verdict"),
+                        mcp_servers=introspection_meta.get("servers"),
+                        mcp_connector=introspection_meta.get("connector_mode"),
+                        introspection_ms=introspection_meta.get("elapsed_ms"),
                     )
                 with SessionLocal.begin() as db:
                     db.add(

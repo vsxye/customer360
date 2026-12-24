@@ -67,7 +67,6 @@ dialog.workspace-dialog[data-closing] .dialog-inner { pointer-events: none; }
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   padding: .55rem var(--card-pad) 1.25rem;
 }
 .workspace-dialog .dialog-body:has(> .specialist-deck, > .settings-layout) {
@@ -153,7 +152,6 @@ dialog.workspace-dialog[data-closing] .dialog-inner { pointer-events: none; }
   overflow: auto;
   overscroll-behavior: contain;
   max-height: 25rem;
-  scrollbar-width: thin;
   margin: -.3rem;
   padding: .3rem;
 }

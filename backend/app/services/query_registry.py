@@ -58,7 +58,10 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
         """
             SELECT account_no, 'deposit' AS kind, product, currency, account_status AS status
             FROM tvmas_account_products
-            WHERE cust_no = :cust_no AND (open_date IS NULL OR open_date < :exec_date + 1)
+            WHERE cust_no = :cust_no
+              AND (open_date IS NULL OR open_date < :exec_date + 1)
+              AND (module IS NULL OR UPPER(module) <> 'CL')
+              AND (product_category IS NULL OR UPPER(product_category) <> 'LOAN')
             UNION ALL
             SELECT account_no, 'loan', product, currency, account_status
             FROM tvmas_account_products_loans

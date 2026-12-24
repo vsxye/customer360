@@ -116,13 +116,15 @@ function Protect-WorkstationSettings([string]$Path) {
         }
         if ([Environment]::OSVersion.Platform -eq 'Win32NT') {
             $owner=[Security.Principal.WindowsIdentity]::GetCurrent().User
-            $acl=Get-Acl -LiteralPath $Path -ErrorAction Stop
+            $sections=[Security.AccessControl.AccessControlSections]::Owner -bor [Security.AccessControl.AccessControlSections]::Access
+            $acl=[IO.File]::GetAccessControl($Path,$sections)
             if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $owner.Value) {
                 throw 'Settings belong to another user.'
             }
-            $acl.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;$($owner.Value))",[Security.AccessControl.AccessControlSections]::Access)
-            Set-Acl -LiteralPath $Path -AclObject $acl -ErrorAction Stop
-            $applied=Get-Acl -LiteralPath $Path -ErrorAction Stop
+            $dacl=New-Object Security.AccessControl.FileSecurity
+            $dacl.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;$($owner.Value))",[Security.AccessControl.AccessControlSections]::Access)
+            [IO.File]::SetAccessControl($Path,$dacl)
+            $applied=[IO.File]::GetAccessControl($Path,$sections)
             $rules=$applied.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
             if (-not $applied.AreAccessRulesProtected -or $rules.Count -ne 1 -or
                 $rules[0].IdentityReference.Value -ne $owner.Value -or

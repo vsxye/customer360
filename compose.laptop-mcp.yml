@@ -1,0 +1,370 @@
+# Multi-MCP servers isolated on the private Docker network (no host ports exposed).
+# ALL backend tool traffic is enforced through mcp-gateway (:8100), which routes
+# signed caller + skill context to the 8 specialized downstream MCP servers (:8101-:8108).
+x-mcp-common: &mcp-common
+  image: customer360-laptop-backend:2026.12.24.2
+  pull_policy: never
+  restart: unless-stopped
+  environment: &mcp-env
+    APP_ENV: workstation
+    AUTH_ENABLED: "true"
+    DEMO_ENABLED: "false"
+    DEMO_ONLY: "false"
+    FLASK_SECRET_KEY: ${C360_LOCAL_SESSION_KEY:?Run the Windows launcher to generate local secrets}
+    MCP_SHARED_SECRET: ${C360_LOCAL_SESSION_KEY:?Run the Windows launcher to generate local secrets}
+    POSTGRES_URL: postgresql+psycopg://workspace_user:${C360_RUNTIME_PASSWORD:?Use setup_and_run.bat}@postgres:5432/customer360_local
+    POSTGRES_DSN: postgresql://workspace_user:${C360_RUNTIME_PASSWORD:?Use setup_and_run.bat}@postgres:5432/customer360_local
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  mcp-reporting:
+    <<: *mcp-common
+    env_file:
+      - path: .oracle.local
+        required: false
+    environment:
+      <<: *mcp-env
+      MCP_SERVER_NAME: mcp-reporting
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8101
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private, source]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8101/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-credit-risk:
+    <<: *mcp-common
+    environment:
+      <<: *mcp-env
+      REPORTING_BACKEND: postgres
+      MCP_SERVER_NAME: mcp-credit-risk
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8102
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8102/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-workspace-ui:
+    <<: *mcp-common
+    environment:
+      <<: *mcp-env
+      REPORTING_BACKEND: postgres
+      MCP_SERVER_NAME: mcp-workspace-ui
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8103
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8103/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-compliance-profile:
+    <<: *mcp-common
+    environment:
+      <<: *mcp-env
+      REPORTING_BACKEND: postgres
+      MCP_SERVER_NAME: mcp-compliance-profile
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8104
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8104/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-oracle-search:
+    <<: *mcp-common
+    env_file:
+      - path: .oracle.local
+        required: false
+    environment:
+      <<: *mcp-env
+      MCP_SERVER_NAME: mcp-oracle-search
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8105
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private, source]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8105/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-query-planner:
+    <<: *mcp-common
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      <<: *mcp-env
+      REPORTING_BACKEND: postgres
+      MCP_SERVER_NAME: mcp-query-planner
+      AGENT_LLM_ENABLED: "true"
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: qwen2.5:7b
+      LLM_ANSWER_MODEL: qwen2.5:3b
+      LLM_TIMEOUT_SECONDS: "60"
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8106
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8106/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-retrieval:
+    <<: *mcp-common
+    env_file:
+      - path: .oracle.local
+        required: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      <<: *mcp-env
+      MCP_SERVER_NAME: mcp-retrieval
+      EMBEDDING_BASE_URL: http://ollama:11434/api/embed
+      EMBEDDING_MODEL: bge-m3:latest
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8107
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private, source]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8107/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-verification:
+    <<: *mcp-common
+    env_file:
+      - path: .oracle.local
+        required: false
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      <<: *mcp-env
+      MCP_SERVER_NAME: mcp-verification
+      AGENT_LLM_ENABLED: "true"
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: qwen2.5:7b
+      LLM_ANSWER_MODEL: qwen2.5:3b
+      LLM_TIMEOUT_SECONDS: "60"
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8108
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private, source]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8108/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-email:
+    <<: *mcp-common
+    env_file:
+      - path: .oracle.local
+        required: false
+      - path: .smtp.local
+        required: false
+    environment:
+      <<: *mcp-env
+      MCP_SERVER_NAME: mcp-email
+      EMAIL_OUTBOX_DIR: /app/data/email_outbox
+    volumes:
+      - email_outbox:/app/data/email_outbox
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8109
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private, source]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8109/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-email-writer:
+    <<: *mcp-common
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      <<: *mcp-env
+      REPORTING_BACKEND: postgres
+      MCP_SERVER_NAME: mcp-email-writer
+      AGENT_LLM_ENABLED: "true"
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: qwen2.5:7b
+      LLM_ANSWER_MODEL: qwen2.5:3b
+      LLM_TIMEOUT_SECONDS: "60"
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8110
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8110/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-email-verifier:
+    <<: *mcp-common
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment:
+      <<: *mcp-env
+      REPORTING_BACKEND: postgres
+      MCP_SERVER_NAME: mcp-email-verifier
+      AGENT_LLM_ENABLED: "true"
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: qwen2.5:7b
+      LLM_ANSWER_MODEL: qwen2.5:3b
+      LLM_TIMEOUT_SECONDS: "60"
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8111
+      - --threads=4
+      - app.mcp.server:app
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8111/health', timeout=2)); assert d['status']=='ok'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mcp-gateway:
+    <<: *mcp-common
+    depends_on:
+      mcp-reporting:
+        condition: service_healthy
+      mcp-credit-risk:
+        condition: service_healthy
+      mcp-workspace-ui:
+        condition: service_healthy
+      mcp-compliance-profile:
+        condition: service_healthy
+      mcp-oracle-search:
+        condition: service_healthy
+      mcp-query-planner:
+        condition: service_healthy
+      mcp-retrieval:
+        condition: service_healthy
+      mcp-verification:
+        condition: service_healthy
+      mcp-email:
+        condition: service_healthy
+      mcp-email-writer:
+        condition: service_healthy
+      mcp-email-verifier:
+        condition: service_healthy
+    environment:
+      <<: *mcp-env
+      MCP_SERVER_NAME: mcp-gateway
+      MCP_REPORTING_URL: http://mcp-reporting:8101/mcp
+      MCP_CREDIT_RISK_URL: http://mcp-credit-risk:8102/mcp
+      MCP_WORKSPACE_UI_URL: http://mcp-workspace-ui:8103/mcp
+      MCP_COMPLIANCE_URL: http://mcp-compliance-profile:8104/mcp
+      MCP_ORACLE_SEARCH_URL: http://mcp-oracle-search:8105/mcp
+      MCP_QUERY_PLANNER_URL: http://mcp-query-planner:8106/mcp
+      MCP_RETRIEVAL_URL: http://mcp-retrieval:8107/mcp
+      MCP_VERIFICATION_URL: http://mcp-verification:8108/mcp
+      MCP_EMAIL_URL: http://mcp-email:8109/mcp
+      MCP_EMAIL_WRITER_URL: http://mcp-email-writer:8110/mcp
+      MCP_EMAIL_VERIFIER_URL: http://mcp-email-verifier:8111/mcp
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8100
+      - --threads=8
+      - app.mcp.gateway:app
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request as u, json; d=json.load(u.urlopen('http://127.0.0.1:8100/health', timeout=5)); assert d['all_healthy'] is True"]
+      interval: 10s
+      timeout: 8s
+      retries: 15
+
+  backend:
+    env_file:
+      - path: .oracle.local
+        required: false
+    volumes:
+      - email_outbox:/app/data/email_outbox
+    networks: [private, source]
+    environment:
+      MCP_ENABLED: "true"
+      MCP_GATEWAY_ENABLED: "true"
+      MCP_GATEWAY_URL: http://mcp-gateway:8100/mcp
+      MCP_SHARED_SECRET: ${C360_LOCAL_SESSION_KEY:?Run the Windows launcher to generate local secrets}
+      MCP_REPORTING_URL: http://mcp-reporting:8101/mcp
+      MCP_CREDIT_RISK_URL: http://mcp-credit-risk:8102/mcp
+      MCP_WORKSPACE_UI_URL: http://mcp-workspace-ui:8103/mcp
+      MCP_COMPLIANCE_URL: http://mcp-compliance-profile:8104/mcp
+      MCP_ORACLE_SEARCH_URL: http://mcp-oracle-search:8105/mcp
+      MCP_QUERY_PLANNER_URL: http://mcp-query-planner:8106/mcp
+      MCP_RETRIEVAL_URL: http://mcp-retrieval:8107/mcp
+      MCP_VERIFICATION_URL: http://mcp-verification:8108/mcp
+      MCP_EMAIL_URL: http://mcp-email:8109/mcp
+      MCP_EMAIL_WRITER_URL: http://mcp-email-writer:8110/mcp
+      MCP_EMAIL_VERIFIER_URL: http://mcp-email-verifier:8111/mcp
+      EMAIL_OUTBOX_DIR: /app/data/email_outbox
+      MCP_TIMEOUT_SECONDS: "15"
+      INTROSPECTION_ENABLED: "true"
+      INTROSPECTION_LLM_ENABLED: "true"
+      INTROSPECTION_TIMEOUT_SECONDS: "45"
+    depends_on:
+      mcp-gateway:
+        condition: service_healthy
+
+volumes:
+  email_outbox: {}
+
+networks:
+  source: {}

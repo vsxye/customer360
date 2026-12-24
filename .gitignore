@@ -15,6 +15,9 @@ frontend/.env
 *.tar
 *.tar.gz
 customer360-kit/
+offline_training_export/
+*.jsonl.gz
+*.eml
 
 # Python
 **/.venv/

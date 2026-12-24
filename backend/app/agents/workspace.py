@@ -142,6 +142,8 @@ class Turn:
     explicit_currency: str = ""
     account_selection: str | None = None
     verified_accounts: list[dict] = field(default_factory=list)
+    auto_numeric: str = ""
+    id_detection_note: str = ""
 
     def picker_requested(self, clean):
         return bool(_PICKER.fullmatch(clean)) and not self.body.metric_ids
@@ -201,6 +203,8 @@ class Turn:
                 self.message = help_text
                 return ""
         clean, self.refs = parse_references(prompt)
+        if re.fullmatch(r"\d{1,64}", prompt.strip()) and not b.account_no:
+            self.auto_numeric = prompt.strip()
         if b.account_no:
             if self.refs.get("account_no", b.account_no) != b.account_no:
                 raise ContextError("Enter one account number.")
@@ -361,7 +365,48 @@ class Turn:
         details = {}
         if customer_ref:
             kind = "account_no" if self.refs.get("account_no") else "cif"
-            details = self._lookup(kind, customer_ref)
+            if self.auto_numeric and customer_ref == self.auto_numeric and kind == "cif":
+                cif_match = None
+                acct_match = None
+                try:
+                    cif_match = self._lookup("cif", customer_ref)
+                except ContextError as exc:
+                    if exc.status_code != 404:
+                        raise
+                try:
+                    acct_match = self._lookup("account_no", customer_ref)
+                except ContextError as exc:
+                    if exc.status_code != 404:
+                        raise
+                if cif_match and acct_match:
+                    self.ask(
+                        f"{customer_ref} matches both a CIF and an account number. Which one should I open?",
+                        [
+                            _choice(f"Open as CIF {customer_ref}", f"CIF {customer_ref}"),
+                            _choice(f"Open as Account {customer_ref}", f"Account {customer_ref}"),
+                        ],
+                    )
+                    return
+                if acct_match:
+                    kind = "account_no"
+                    self.refs = {"account_no": customer_ref}
+                    details = acct_match
+                    self.id_detection_note = (
+                        f"Identified {customer_ref} as an account number "
+                        f"(linked to CIF {details['cust_no']})."
+                    )
+                elif cif_match:
+                    kind = "cif"
+                    details = cif_match
+                    self.id_detection_note = (
+                        f"Identified {customer_ref} as a CIF (not an account number)."
+                    )
+                else:
+                    raise ContextError(
+                        "That number did not match a unique CIF or account number.", 404
+                    )
+            else:
+                details = self._lookup(kind, customer_ref)
             if self.refs.get("cif", details["cust_no"]) != details["cust_no"]:
                 raise ContextError("The account does not belong to that CIF.", 409)
             if b.cif and b.cif != details["cust_no"] and not b.confirm_switch:
@@ -432,7 +477,8 @@ class Turn:
                     if not clean:
                         self.account_selection = "one_or_all"
             if not clean and not ids:
-                self.message = (
+                prefix = (self.id_detection_note + " ") if self.id_detection_note else ""
+                self.message = prefix + (
                     "Account selected. Ask about balances, transactions or loan position."
                     if b.account_id
                     else (

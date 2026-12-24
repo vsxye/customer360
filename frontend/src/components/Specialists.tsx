@@ -83,6 +83,7 @@ type Specialist = Agent & {
 };
 
 const descriptions: Record<DashboardId, string> = {
+  'all-scope': 'Ask across every authorized desk — deploys 1–2 primary and 0–2 backing agents via mcp-gateway.',
   'customer-360': 'Review accounts, loans, repayments and a customer’s financial position.',
   rm: 'Compare relationship portfolios, deposit rankings and loan performance.',
   ceo: 'Track profitability, operating efficiency and concentration risk across the bank.',
@@ -95,6 +96,12 @@ const descriptions: Record<DashboardId, string> = {
 
 // Each specialist has a distinct outline, even with high contrast or no colour.
 const silhouettes = {
+  'all-scope': (
+    <>
+      <circle cx="18" cy="18" r="5" />
+      <path d="M18 7v4m0 14v4M7 18h4m14 0h4m-18-8 3 3m10 10 3 3m0-16-3 3M14 23l-3 3" />
+    </>
+  ),
   'customer-360': (
     <>
       <path d="M18 10V7M7 19H4v5h3m22-5h3v5h-3" />

@@ -23,13 +23,15 @@ def risk_review(assessment: dict) -> dict:
         checks.append(dict(label=label, detail=detail, state=state))
 
     projected = assessment.get("projected_foir")
+    current_foir = assessment.get("current_foir")
     stress = assessment.get("stress_foir_20_percent_income_drop")
     limit = assessment.get("foir_limit")
+    warning = assessment.get("warning_foir")
     flags = assessment.get("flags", [])
     if scenario and all(_number(v) for v in [projected, stress, limit]):
         add(
             "Debt burden",
-            f"Projected obligations are {projected:g}% of income. The example limit is {limit:g}%.",
+            f"Projected obligations are {projected:g}% of income. The configured limit is {limit:g}%.",
             "review"
             if any(f in flags for f in ("FOIR_LIMIT_EXCEEDED", "HIGH_DEBT_BURDEN"))
             else "observed",
@@ -39,12 +41,30 @@ def risk_review(assessment: dict) -> dict:
             f"With income down 20%, obligations would be {stress:g}% of income.",
             "review" if "INCOME_STRESS_LIMIT_EXCEEDED" in flags else "observed",
         )
+    elif mode in {"LIVE_EVIDENCE", "LOCAL_SNAPSHOT"} and all(_number(v) for v in [current_foir, stress, limit]):
+        inc = assessment.get("monthly_income")
+        obl = assessment.get("existing_obligations")
+        currency = assessment.get("currency", "MWK")
+        warn_text = f" (warning {warning:g}%)" if _number(warning) else ""
+        add(
+            "Debt burden",
+            f"Active obligations are {current_foir:g}% of recorded income ({currency} {obl:,.2f} / {currency} {inc:,.2f}). "
+            f"Configured limit is {limit:g}%{warn_text}. Verify external debts and income frequency.",
+            "review"
+            if any(f in flags for f in ("FOIR_LIMIT_EXCEEDED", "HIGH_DEBT_BURDEN"))
+            else "observed",
+        )
+        add(
+            "Income stress",
+            f"With recorded income down 20%, active obligations would be {stress:g}% of income.",
+            "review" if "INCOME_STRESS_LIMIT_EXCEEDED" in flags else "observed",
+        )
     else:
         add(
             "Debt burden",
-            "Confirm monthly income, existing obligations and the proposed loan terms.",
+            "Recorded income or active loan obligations are missing in Oracle; confirm both plus any proposed loan terms.",
         )
-        add("Income stress", "Complete the monthly inputs to run the 20% income shock.")
+        add("Income stress", "Confirm monthly income and obligations to run the 20% income shock.")
 
     schedules = records.get("Demo schedules and payments", [])
     loans = records.get("CREDIT_LOAN_EVIDENCE", [])
@@ -75,14 +95,21 @@ def risk_review(assessment: dict) -> dict:
         add("Payment record", "Verify scheduled and actual payments, arrears and external debts.")
 
     expenses = records.get("Demo scenario and monthly inputs", [])
-    living = expenses[0].get("living_costs") if demo and expenses else None
+    living = expenses[0].get("living_costs") if demo and expenses else assessment.get("recorded_living_costs")
     residual = assessment.get("residual_income_before_living_costs")
+    currency = assessment.get("currency", "MWK")
     if _number(living) and living >= 0 and _number(residual):
         remaining = round(residual - living, 2)
         add(
             "Monthly buffer",
-            f"After obligations and recorded living costs, MWK {remaining:,.2f} remains.",
+            f"After obligations and recorded living costs, {currency} {remaining:,.2f} remains.",
             "review" if remaining <= 0 else "observed",
+        )
+    elif _number(residual):
+        add(
+            "Monthly buffer",
+            f"Before living costs, {currency} {residual:,.2f} remains monthly after recorded loan obligations. Verify household expenses.",
+            "review" if residual <= 0 else "observed",
         )
     else:
         add("Monthly buffer", "Verify expenses and the amount left after all monthly repayments.")

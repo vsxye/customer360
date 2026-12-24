@@ -55,7 +55,7 @@ REQUIRED = MODELS | paths(
     setup_and_run.bat setup_and_run.ps1 setup_and_run.command setup_oracle.ps1 windows_engine.ps1
     docker-compose.yml compose.airgap.yml compose.airgap-import.yml
     compose.laptop.yml compose.laptop-import.yml compose.laptop-download.yml
-    compose.laptop-lite.yml compose.laptop-models.yml
+    compose.laptop-lite.yml compose.laptop-models.yml compose.laptop-mcp.yml
     backend/Dockerfile backend/.dockerignore backend/pyproject.toml backend/uv.lock
     backend/alembic.ini backend/requirements.txt backend/app/main.py backend/app/auth.py
     backend/app/config.py backend/app/db/oracle_refresh.py
@@ -95,7 +95,7 @@ EXTRAS |= paths(
 )
 EXTRAS |= paths(
     """
-    action_corpus banking_glossary aggregate_cache airgap banking_language bootstrap_models ceo_evidence
+    email_intent action_corpus banking_glossary aggregate_cache airgap banking_language bootstrap_models ceo_evidence
     chart_commands field_alignment evidence_controls mac_launcher model_unavailable package_release private_profile query_focus
     report_phrases report_tokens reporting_boundaries reporting_snapshot review
     risk_review rm_branch_ranking scope_models security_controls specialist_workflows
@@ -103,7 +103,7 @@ EXTRAS |= paths(
     """,
     "backend/tests/test_{}.py",
 )
-EXTRAS |= paths("data operations reportChecks scenarios scorecards", "frontend/tests/{}.test.mjs")
+EXTRAS |= paths("calculationOutput data operations reportChecks scenarios scorecards", "frontend/tests/{}.test.mjs")
 
 
 def tracked(root: Path) -> dict[str, str]:
@@ -144,7 +144,7 @@ def manifest(folder: str, raw: bytes) -> tuple[bytes, set[str]]:
         if name in FIXTURES:
             continue
         if (
-            not re.fullmatch(r"!(?:[A-Za-z0-9][A-Za-z0-9_.-]*/)*[A-Za-z0-9][A-Za-z0-9_.-]*", rule)
+            not re.fullmatch(r"!(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*", rule)
             or ".local." in rule.lower()
             or any(p.endswith(".") or PureWindowsPath(p).is_reserved() for p in name.split("/"))
         ):
@@ -162,7 +162,7 @@ def manifest(folder: str, raw: bytes) -> tuple[bytes, set[str]]:
                 "frontend/public/rumango-logo.png",
             }
             or re.fullmatch(r"backend/(?:app|alembic)/.+\.py", name)
-            or re.fullmatch(r"frontend/src/.+\.(?:tsx?|css|webp|otf|png)", name)
+            or re.fullmatch(r"frontend/src/.+\.(?:tsx?|css|webp|otf|png|jpg)", name)
         ):
             raise ValueError(f"Unexpected runtime file: {name}")
         files.add(name)

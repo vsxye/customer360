@@ -1,4 +1,5 @@
 export type DashboardId =
+  | 'all-scope'
   | 'customer-360'
   | 'ceo'
   | 'cfo'

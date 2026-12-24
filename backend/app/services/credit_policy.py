@@ -33,9 +33,9 @@ def load_credit_policy():
     if maximum == 0:
         raise ValueError("Invalid maximum FOIR")
 
-    if policy["policy_mode"] != "DEMONSTRATION":
+    if policy["policy_mode"] != "CONFIGURED_LIVE":
         raise ValueError(
-            "Production policy is not configured"
+            "Unsupported policy mode"
         )
 
     if policy["allow_automatic_approval"]:

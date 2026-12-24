@@ -113,7 +113,7 @@ def _cached_oracle_fetch(
                 'rows': [], 'message': 'Local reporting snapshot is not ready. Run the reporting import.', 'cached': False}
     if not is_reporting_configured():
         return {
-            "source": "mock-fallback",
+            "source": "unconfigured",
             "tool": tool_name,
             "cust_no": cust_no,
             "as_of_date": as_of_date,

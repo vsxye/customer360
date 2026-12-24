@@ -2,6 +2,7 @@ import type { DashboardId } from '../types/dashboard';
 import type { Entry } from './workspace';
 
 export const overviewIds: Record<DashboardId, string[]> = {
+  'all-scope': [],
   'customer-360': ['c360-txn-volume', 'c360-accounts', 'c360-loan-repayment', 'c360-net-position'],
   rm: ['rm-deposit-trend', 'rm-loan-repayment', 'rm-account-stats', 'rm-all-performance'],
   ceo: ['ceo-yoy-pnl', 'ceo-npl-segment', 'ceo-cost-income', 'ceo-top-branches'],

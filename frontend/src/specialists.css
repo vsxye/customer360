@@ -22,8 +22,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: .55rem 1.3rem 1.25rem;
-  scrollbar-width: thin;
-  transition: transform .28s var(--ease-out), opacity .22s ease;
+  transition: transform .28s var(--ease-out), opacity .22s ease, --sb-alpha .52s var(--ease-out);
 }
 .specialist-list[inert], .specialist-profile[inert] {
   position: absolute;
@@ -31,7 +30,7 @@
   pointer-events: none;
   visibility: hidden;
   opacity: 0;
-  transition: transform .28s var(--ease-out), opacity .2s ease, visibility 0s linear .28s;
+  transition: transform .28s var(--ease-out), opacity .2s ease, visibility 0s linear .28s, --sb-alpha .52s var(--ease-out);
 }
 .specialist-list[inert] { transform: translateX(-100%); }
 .specialist-profile[inert] { transform: translateX(100%); }

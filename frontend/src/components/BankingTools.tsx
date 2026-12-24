@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Calculator } from 'lucide-react';
+import { Calculator, LayoutGrid } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { scenarios, type Scenario, type ScenarioResult } from '../services/scenarios';
+import { calculationDataset, calculationSummary } from '../services/calculationOutput';
 import { operations } from '../services/operations';
 import '../tools.css';
 
@@ -15,9 +16,12 @@ const number = (n: number, unit = '') =>
   });
 type Outcome = { result: ScenarioResult; values: Record<string, number> };
 
-function Estimate({ tool }: { tool: Scenario }) {
+function Estimate({ tool, hasExistingWidgets, onClose }: { tool: Scenario; hasExistingWidgets: boolean; onClose: () => void }) {
   const [current, setCurrent] = useState<Outcome>();
   const [baseline, setBaseline] = useState<Outcome>();
+  const [askPlacement, setAskPlacement] = useState(false);
+  const [addedNote, setAddedNote] = useState('');
+  const [addedOnce, setAddedOnce] = useState(false);
   const [error, setError] = useState('');
   function calculate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,11 +34,34 @@ function Estimate({ tool }: { tool: Scenario }) {
       if (result.rows.some((row) => !Number.isFinite(row.value)))
         throw new Error('Try a smaller amount or shorter period.');
       setCurrent({ result, values });
+      setAskPlacement(false);
+      setAddedNote('');
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Check the inputs.');
       setCurrent(undefined);
     }
+  }
+  const dataset = current ? calculationDataset(tool, current.result, current.values) : null;
+  function pinWidget(target: 'same' | 'new') {
+    if (!current || !dataset) return;
+    window.dispatchEvent(
+      new CustomEvent('c360:pin-widget', {
+        detail: {
+          dataset,
+          title: tool.label,
+          target,
+          summary: calculationSummary(tool, current.result),
+        },
+      }),
+    );
+    setAskPlacement(false);
+    setAddedOnce(true);
+    setAddedNote(
+      target === 'new'
+        ? 'Started a new chat with this widget. Calculate another tool or close.'
+        : 'Added widget to this chat. Calculate another tool or close.',
+    );
   }
   return (
     <>
@@ -76,7 +103,7 @@ function Estimate({ tool }: { tool: Scenario }) {
         <footer>
           <button type="reset">Reset</button>
           <button type="submit" className="primary">
-            Calculate
+            Generate results & widget
           </button>
         </footer>
       </form>
@@ -97,6 +124,35 @@ function Estimate({ tool }: { tool: Scenario }) {
       )}
       {current && (
         <div className="tool-output" aria-live="polite">
+          <p>{calculationSummary(tool, current.result)}</p>
+          <div className="tool-widget-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                if (hasExistingWidgets || addedOnce) setAskPlacement(true);
+                else pinWidget('same');
+              }}
+            >
+              <LayoutGrid size={14} /> Generate widget
+            </button>
+            <button type="button" onClick={onClose}>Close</button>
+          </div>
+          {askPlacement && (
+            <div className="tool-chat-choice" role="group" aria-label="Where to place widget">
+              <span>You already have widgets/calculations in this chat. Where should this one go?</span>
+              <div>
+                <button type="button" className="primary" onClick={() => pinWidget('same')}>
+                  Add to same chat
+                </button>
+                <button type="button" onClick={() => pinWidget('new')}>
+                  Start new chat
+                </button>
+                <button type="button" onClick={() => setAskPlacement(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {addedNote && <small className="tool-added-note">{addedNote}</small>}
           <div className="table-scroll">
             <table aria-label="Calculation results">
               <thead>
@@ -169,35 +225,19 @@ function Estimate({ tool }: { tool: Scenario }) {
     </>
   );
 }
-function ToolsPanel({ close }: { close: () => void }) {
+function ToolsPanel({ close, hasExistingWidgets }: { close: () => void; dark: boolean; hasExistingWidgets: boolean }) {
   const [tool, select] = useState(tools[0]);
-  return (
-    <Dialog title="Banking tools" close={close} large>
-      <div className="tool-panel">
-        <select
-          aria-label="Calculator"
-          value={tool.id}
-          onChange={(e) => select(tools.find((t) => t.id === e.target.value)!)}
-        >
-          {[...new Set(tools.map((t) => t.group))].map((group) => (
-            <optgroup label={group} key={group}>
-              {tools
-                .filter((t) => t.group === group)
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </select>
-        <small>Illustrative estimates · Use one currency unless converting. Closing clears inputs.</small>
-        <Estimate key={tool.id} tool={tool} />
-      </div>
-    </Dialog>
-  );
+  return <Dialog title="Banking tools" close={close} large><div className="tool-panel">
+    <select aria-label="Calculator" value={tool.id} onChange={e => select(tools.find(t => t.id === e.target.value)!)}>
+      {[...new Set(tools.map(t => t.group))].map(group => <optgroup label={group} key={group}>
+        {tools.filter(t => t.group === group).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+      </optgroup>)}
+    </select>
+    <small>Estimates from your inputs. Chain multiple tools in one chat, or start a new chat anytime.</small>
+    <Estimate key={tool.id} tool={tool} hasExistingWidgets={hasExistingWidgets} onClose={close} />
+  </div></Dialog>;
 }
-export function BankingTools() {
+export function BankingTools({ dark = false, hasExistingWidgets = false }: { dark?: boolean; hasExistingWidgets?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -205,7 +245,7 @@ export function BankingTools() {
         <Calculator />
         <span>Tools</span>
       </button>
-      {open && createPortal(<ToolsPanel close={() => setOpen(false)} />, document.body)}
+      {open && createPortal(<ToolsPanel close={() => setOpen(false)} dark={dark} hasExistingWidgets={hasExistingWidgets} />, document.body)}
     </>
   );
 }

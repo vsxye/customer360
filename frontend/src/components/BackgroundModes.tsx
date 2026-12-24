@@ -4,8 +4,10 @@ import '../backgrounds.css';
 
 const backgrounds = [
   ['silk', 'Silk wave'],
-  ['tide', 'Tide'],
-  ['dawn', 'Dawn'],
+  ['ribbon', 'Liquid ribbon'],
+  ['crest', 'Cobalt tide'],
+  ['amber', 'Copper dusk'],
+  ['dune', 'Minimal ridge'],
   ['plain', 'Plain'],
 ] as const;
 type Backdrop = (typeof backgrounds)[number][0];

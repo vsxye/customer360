@@ -299,7 +299,6 @@ tr:last-child td { border-bottom: 0; }
 .canvas .entry-body .table-scroll {
   min-height: 0; flex: none;
   max-height: var(--table-height);
-  scrollbar-width: thin;
 }
 .canvas .entry-body table { font-size: .8rem; font-variant-numeric: tabular-nums; }
 .canvas .entry-body th, .canvas .entry-body td { padding: .46rem .56rem; }

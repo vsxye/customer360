@@ -46,7 +46,7 @@ TERMS = {
     "outflow|outflows": "Outflows are outgoing funds over the reporting period. The monthly cash flow report uses debit amounts in local currency.",
     "remittance|remittances": "A remittance is a transfer of money to another recipient. The cross-border report covers recorded transfers matching its approved international payment scope.",
     "fx|foreign exchange": "FX means foreign exchange, the conversion of one currency into another. A recorded local equivalent does not give a current executable exchange rate.",
-    "lcy|local currency": "LCY is the bank’s local reporting currency. The synthetic demonstration uses MWK. Local equivalents let the report compare balances with different account currencies.",
+    "lcy|local currency": "LCY is the bank’s local reporting currency (MWK in this workspace). Local equivalents let the report compare balances with different account currencies.",
     "acy|account currency": "ACY is the currency in which the account is denominated. Group amounts by account currency before adding them, or use published local equivalents.",
     "currency|ccy": "CCY abbreviates currency. A currency code identifies the unit of a balance or payment. Compare native amounts only within the same currency.",
     "rtgs|real time gross settlement": "RTGS means real-time gross settlement. Payments are settled individually as they are processed instead of being netted together in a batch.",

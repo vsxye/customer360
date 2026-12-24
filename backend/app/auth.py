@@ -158,9 +158,10 @@ def can_access_customer(cif: str) -> bool:
 def dashboard_ids(user: dict[str, Any]) -> list[str]:
     roles = set(user["roles"])
     boards = ["customer-360"] if user.get("allowed_cifs") or "customer_360_all" in roles else []
-    return boards + [
+    boards += [
         key for key, role in DESK_ROLES.items() if role in roles or "bank_reporting" in roles
     ]
+    return (["all-scope"] + boards) if boards else []
 
 
 def can_open_dashboard(board: str) -> bool:
@@ -196,13 +197,46 @@ def can_access_report(scope: str, metric_id: str | None = None) -> bool:
     )
 
 
-def _snapshot_day(user):
-    if not user or settings.demo_only or settings.reporting_backend != "postgres":
-        return None
-    from app.services.reporting_store import reporting_status
+_oracle_day_cache: tuple[float, str | None] = (0.0, None)
 
-    info = reporting_status()
-    return (info.get("latest_reporting_date") or info.get("snapshot_at") or "")[:10] or None
+
+def _snapshot_day(user):
+    global _oracle_day_cache
+    if not user or settings.demo_only:
+        return None
+    if settings.reporting_backend == "postgres":
+        from app.services.reporting_store import reporting_status
+
+        info = reporting_status()
+        return (info.get("latest_reporting_date") or info.get("snapshot_at") or "")[:10] or None
+    now = time.monotonic()
+    if now < _oracle_day_cache[0]:
+        return _oracle_day_cache[1]
+    day: str | None = None
+    try:
+        from app.services.oracle_service import execute_readonly_query, is_oracle_configured
+
+        if is_oracle_configured():
+            rows = execute_readonly_query(
+                """
+                SELECT MAX(exec_date) AS latest_day
+                FROM (
+                    SELECT exec_date FROM tvmas_cl_details
+                    WHERE exec_date = TRUNC(exec_date)
+                    GROUP BY exec_date
+                    HAVING COUNT(*) > 100
+                )
+                """,
+                timeout_ms=5000,
+                max_rows=1,
+            )
+            raw = (rows[0] if rows else {}).get("latest_day")
+            if raw:
+                day = str(raw)[:10]
+    except Exception:
+        day = None
+    _oracle_day_cache = (now + 300.0, day)
+    return day
 
 
 def _status(user: dict[str, Any] | None):

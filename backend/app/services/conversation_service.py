@@ -1211,9 +1211,12 @@ def open_ended_banking_reply(
         safe_question(turn.get("content", "")[:350])
         for turn in (history or [])[-10:] if turn.get("role") == "user"
     ]
+    from app.mcp.registry import agent_skill_summary
+
     context_obj = {
         "dashboard": dashboard_id,
         "as_of_date": as_of_date,
+        "skill": agent_skill_summary(dashboard_id),
         "approved_reports": [METRICS[wid][0] for wid in DASHBOARD_ALL_WIDGETS[dashboard_id]],
         "recent_questions": recent_questions,
     }

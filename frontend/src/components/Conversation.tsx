@@ -1,7 +1,9 @@
 import { ReplyText, WelcomeQuestion } from './ReplyText';
+import { BankingTools } from './BankingTools';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUp,
+  CalendarDays,
   ChartColumn,
   ChevronDown,
   CircleHelp,
@@ -11,6 +13,7 @@ import {
   PanelRightClose,
   PencilLine,
   RefreshCw,
+  Sparkles,
   Square,
   UserRoundSearch,
   X,
@@ -22,6 +25,7 @@ import {
   type Choice,
   type Dataset,
   type Metric,
+  type StreamStage,
 } from '../services/bankingWorkbenchApi';
 import {
   dashboards,
@@ -33,6 +37,7 @@ import {
 } from '../services/workspace';
 import type { DashboardId } from '../types/dashboard';
 import { CreditCapacityWidget } from './CreditCapacityWidget';
+import { EmailCard } from './EmailCard';
 import { AccountOptions } from './ScopeDetails';
 import { Dialog } from './Dialog';
 import { ReportChoices } from './ReportChoices';
@@ -49,6 +54,8 @@ type Props = {
   metrics: Metric[];
   catalogLoading: boolean;
   pending: Question | null;
+  liveStages?: StreamStage[];
+  liveText?: string;
   draft: string;
   setDraft: (value: string) => void;
   submit: (question: Question, editing?: Turn) => void;
@@ -57,6 +64,8 @@ type Props = {
   open: () => void;
   close: () => void;
   center: () => void;
+  dark?: boolean;
+  onOpenDate?: () => void;
 };
 
 const InlineData = memo(function InlineData({ data }: { data: Dataset }) {
@@ -132,6 +141,128 @@ const InlineData = memo(function InlineData({ data }: { data: Dataset }) {
   );
 });
 
+function LiveThinkingPanel({
+  stages,
+  typing,
+}: {
+  stages: StreamStage[];
+  typing: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    setElapsed(0);
+    const timer = window.setInterval(() => {
+      setElapsed(Math.max(1, Math.floor((Date.now() - start) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const latest = stages.at(-1);
+  const heading = typing
+    ? `Thought process (${stages.length} steps)`
+    : latest
+      ? `${latest.label}…`
+      : 'Thinking…';
+  return (
+    <div className={'thinking-panel ' + (typing ? 'is-done' : 'is-active')}>
+      <button
+        type="button"
+        className="thinking-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+      >
+        <span className="thinking-icon" aria-hidden="true">
+          <Sparkles size={14} />
+        </span>
+        <span className="thinking-title">{heading}</span>
+        {!typing && elapsed > 0 && <span className="thinking-timer">{elapsed}s</span>}
+        {!expanded && latest && !typing && (
+          <span className="thinking-preview">{latest.detail}</span>
+        )}
+        <ChevronDown
+          size={15}
+          className={'thinking-chevron ' + (expanded ? 'is-open' : '')}
+          aria-hidden="true"
+        />
+      </button>
+      {!expanded && !typing && stages.length === 0 && (
+        <p className="thinking-sub">Preparing live Oracle &amp; MCP pipeline…</p>
+      )}
+      {expanded && (
+        <div className="thinking-body">
+          {stages.length === 0 ? (
+            <p className="thinking-sub">Connecting through mcp-gateway to load skill context…</p>
+          ) : (
+            <ol className="thinking-steps">
+              {stages.map((s, idx) => {
+                const active = idx === stages.length - 1 && !typing;
+                return (
+                  <li key={idx} className={'thinking-step ' + (active ? 'is-active' : 'is-done')}>
+                    <span className="thinking-dot" aria-hidden="true" />
+                    <div>
+                      <strong>{s.label}</strong>
+                      <p>{s.detail}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TraceThinkingPanel({ trace }: { trace: NonNullable<Turn['trace']> }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="thinking-panel is-done">
+      <button
+        type="button"
+        className="thinking-toggle"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+      >
+        <span className="thinking-icon" aria-hidden="true">
+          <Sparkles size={14} />
+        </span>
+        <span className="thinking-title">Show thinking</span>
+        <span className="thinking-count">{trace.length} steps</span>
+        <ChevronDown
+          size={15}
+          className={'thinking-chevron ' + (expanded ? 'is-open' : '')}
+          aria-hidden="true"
+        />
+      </button>
+      {expanded && (
+        <div className="thinking-body">
+          <ol className="thinking-steps">
+            {trace.map(({ node, detail, status }, i) => (
+              <li
+                key={node + i}
+                className={
+                  'thinking-step ' + (status === 'ok' ? 'is-done' : status === 'skipped' ? 'is-skipped' : 'is-warn')
+                }
+              >
+                <span className="thinking-dot" aria-hidden="true" />
+                <div>
+                  <strong>
+                    {humanize(node)}
+                    <small>{status === 'ok' ? 'Checked' : humanize(status)}</small>
+                  </strong>
+                  <p>{detail}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Answer({
   turn,
   picker,
@@ -177,6 +308,25 @@ function Answer({
           {timestamp.time}
         </time>
       </div>
+      {turn.agent?.squad && (
+        <div className="squad-badges" aria-label="Deployed agents">
+          <span className="squad-tier">{turn.agent.squad.complexity}</span>
+          {turn.agent.squad.primary_agents.map((name) => (
+            <span className="squad-chip is-primary" key={'p-' + name}>
+              {name}
+            </span>
+          ))}
+          {turn.agent.squad.backing_agents.length > 0 && (
+            <span className="squad-sep">backed by</span>
+          )}
+          {turn.agent.squad.backing_agents.map((name) => (
+            <span className="squad-chip is-backing" key={'b-' + name}>
+              {name}
+            </span>
+          ))}
+        </div>
+      )}
+      {!!turn.trace?.length && <TraceThinkingPanel trace={turn.trace} />}
       <div className={turn.error ? 'error' : 'answer'}>
         <ReplyText turn={turn} latest={latest} />
         {picker}
@@ -190,23 +340,10 @@ function Answer({
             onSimulate={(prompt) => submit({ prompt })}
           />
         )}
+        {turn.emailDraft && <EmailCard draft={turn.emailDraft} autoOpen={latest} />}
       </div>
       <div className="answer-tools">
         <DecisionEvidence turn={turn} />
-        {!turn.evidence?.length && !!turn.trace?.length && (
-          <details className="review-trace">
-            <summary>Review steps ({turn.trace.length})</summary>
-            <ol>
-              {turn.trace.map(({ node, detail, status }, i) => (
-                <li key={node + i}>
-                  <strong>{humanize(node)}</strong>
-                  <small>{status === 'ok' ? 'Checked' : humanize(status)}</small>
-                  <p>{detail}</p>
-                </li>
-              ))}
-            </ol>
-          </details>
-        )}
       </div>
       {latest && (
         <div className="choices">
@@ -238,8 +375,9 @@ function Answer({
 }
 
 const demoExamples: Partial<Record<DashboardId, string>> = {
-  'customer-360': 'CIF DEMO-CIF-001',
-  rm: 'RM ID DEMO-RM-01',
+  'all-scope': 'Tell me about Andrew Zainga, Lilongwe branches, and active loans',
+  'customer-360': 'CIF 2193247 loan affordability',
+  rm: 'Tell me about andrew',
   credit: 'Show NPL by branch',
   'agency-banking': 'Show top 3 deposit inflows',
 };
@@ -251,6 +389,8 @@ export function Conversation({
   metrics,
   catalogLoading,
   pending,
+  liveStages = [],
+  liveText = '',
   draft: unsent,
   setDraft: setUnsent,
   submit,
@@ -259,6 +399,8 @@ export function Conversation({
   open,
   close,
   center,
+  dark = false,
+  onOpenDate,
 }: Props) {
   const [catalog, setCatalog] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -413,9 +555,17 @@ export function Conversation({
           {pending && (
             <div className="exchange">
               <p className="question">{pending.label || pending.prompt}</p>
-              <p className="processing">
-                <LoadingStatus label="Preparing reply…" />
-              </p>
+              <div className="live-flow" role="status" aria-live="polite">
+                <LiveThinkingPanel stages={liveStages} typing={!!liveText} />
+                {liveText && (
+                  <div className="answer live-stream">
+                    <p>
+                      {liveText}
+                      <span className="live-cursor" aria-hidden="true" />
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -431,7 +581,12 @@ export function Conversation({
             setEdit(null);
           }}
         >
-          {pill && pending && <LoadingStatus label="Preparing reply…" compact />}
+          {pill && pending && (
+            <LoadingStatus
+              label={liveStages.at(-1)?.label ? `${liveStages.at(-1)!.label}…` : 'Thinking…'}
+              compact
+            />
+          )}
           <textarea
             aria-label="Ask a question"
             placeholder={
@@ -439,9 +594,11 @@ export function Conversation({
                 ? 'Working…'
                 : pill
                   ? 'Ask anything…'
-                  : dashboard === 'customer-360'
-                    ? 'Ask a question or enter a CIF or account number…'
-                    : 'Ask a question or describe a report…'
+                  : dashboard === 'all-scope'
+                    ? 'Ask anything across all desks, RMs, branches, loans, P&L, or a CIF…'
+                    : dashboard === 'customer-360'
+                      ? 'Ask a question or enter a CIF or account number…'
+                      : 'Ask a question or describe a report…'
             }
             maxLength={2000}
             ref={textarea}
@@ -467,10 +624,25 @@ export function Conversation({
                 Cancel edit
               </button>
             ) : (
-              <button type="button" onClick={() => setCatalog(true)} aria-label="Report catalog">
-                <LibraryBig size={16} />
-                Reports
-              </button>
+              <>
+                <button type="button" onClick={() => setCatalog(true)} aria-label="Report catalog">
+                  <LibraryBig size={16} />
+                  <span>Reports</span>
+                </button>
+                {onOpenDate && (
+                  <button
+                    type="button"
+                    className="composer-date"
+                    title="Change reporting date"
+                    aria-label={'Reporting date ' + state.as_of_date}
+                    onClick={onOpenDate}
+                  >
+                    <CalendarDays size={15} />
+                    <span>{state.as_of_date}</span>
+                  </button>
+                )}
+                <BankingTools dark={dark} hasExistingWidgets={state.entries.length > 0} />
+              </>
             )}
             {pill && (
               <button

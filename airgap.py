@@ -304,7 +304,7 @@ def copy_build_files(destination):
             if not rule or rule.startswith("#"):
                 continue
             require(
-                re.fullmatch(r"!(?:[A-Za-z0-9][A-Za-z0-9_.-]*/)*[A-Za-z0-9][A-Za-z0-9_.-]*", rule)
+                re.fullmatch(r"!(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*", rule)
                 and ".local." not in rule,
                 f"Expected an exact release path in {folder}/.dockerignore.",
             )

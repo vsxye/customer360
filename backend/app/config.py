@@ -30,6 +30,49 @@ class Settings(BaseSettings):
     oracle_user: str = ""
     oracle_password: str = ""
     oracle_dsn: str = ""  # e.g. host:1521/FREEPDB1
+    oracle_schema: str = ""
+
+    # Optional live Oracle override loaded from .oracle.local (kept separate so
+    # compose.laptop.yml defaults never clobber it and laptop_setup stays isolated).
+    live_reporting_backend: str = ""
+    live_oracle_user: str = ""
+    live_oracle_password: str = ""
+    live_oracle_dsn: str = ""
+    live_oracle_schema: str = ""
+
+    def model_post_init(self, __context) -> None:
+        if (
+            self.live_reporting_backend.strip().lower() == "oracle"
+            and self.live_oracle_dsn.strip()
+            and self.live_oracle_user.strip()
+            and self.live_oracle_password
+        ):
+            self.reporting_backend = "oracle"
+            self.oracle_dsn = self.live_oracle_dsn.strip()
+            self.oracle_user = self.live_oracle_user.strip()
+            self.oracle_password = self.live_oracle_password
+            self.oracle_schema = self.live_oracle_schema.strip()
+
+    # Multi-MCP & introspection layer (internal Docker private network)
+    mcp_enabled: bool = False
+    mcp_gateway_enabled: bool = False
+    mcp_gateway_url: str = "http://mcp-gateway:8100/mcp"
+    mcp_shared_secret: str = ""
+    mcp_timeout_seconds: float = 10.0
+    mcp_reporting_url: str = "http://mcp-reporting:8101/mcp"
+    mcp_credit_risk_url: str = "http://mcp-credit-risk:8102/mcp"
+    mcp_workspace_ui_url: str = "http://mcp-workspace-ui:8103/mcp"
+    mcp_compliance_url: str = "http://mcp-compliance-profile:8104/mcp"
+    mcp_oracle_search_url: str = "http://mcp-oracle-search:8105/mcp"
+    mcp_query_planner_url: str = "http://mcp-query-planner:8106/mcp"
+    mcp_retrieval_url: str = "http://mcp-retrieval:8107/mcp"
+    mcp_verification_url: str = "http://mcp-verification:8108/mcp"
+    mcp_email_url: str = "http://mcp-email:8109/mcp"
+    mcp_email_writer_url: str = "http://mcp-email-writer:8110/mcp"
+    mcp_email_verifier_url: str = "http://mcp-email-verifier:8111/mcp"
+    introspection_enabled: bool = False
+    introspection_llm_enabled: bool = False
+    introspection_timeout_seconds: float = 45.0
 
     # Staff authentication is mandatory in production and enabled by Compose.
     auth_enabled: bool = True

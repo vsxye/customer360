@@ -22,6 +22,24 @@ export function WelcomeQuestion() {
   );
 }
 
+function InlineRichText({ text }: { text: string }) {
+  // XSS-safe inline renderer for **bold** and `code` tokens.
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return (
+    <>
+      {parts.map((part, idx) => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          return <strong key={idx}>{part.slice(2, -2)}</strong>;
+        }
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+          return <code key={idx} className="inline-code">{part.slice(1, -1)}</code>;
+        }
+        return <span key={idx}>{part}</span>;
+      })}
+    </>
+  );
+}
+
 export const ReplyText = memo(function ReplyText({ turn, latest }: { turn: Turn; latest: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const skip = useRef<() => void>(() => {});
@@ -76,12 +94,32 @@ export const ReplyText = memo(function ReplyText({ turn, latest }: { turn: Turn;
     <div className="reply-copy" ref={ref} onPointerDown={(event) => {
       if (!(event.target as Element).closest('button')) skip.current();
     }}>
-      {paragraphs.map(({heading, chunks}, i) => (
-        <div key={i}>
-          {heading && <h3>{heading}</h3>}
-          <p>{chunks.map((part, j) => <span key={j} data-piece="">{part}</span>)}</p>
-        </div>
-      ))}
+      {paragraphs.map(({ heading, chunks, bullets, divider }, i) => {
+        if (divider) return <hr key={i} className="reply-divider" />;
+        return (
+          <div key={i}>
+            {heading && <h3><InlineRichText text={heading} /></h3>}
+            {chunks.length > 0 && (
+              <p>
+                {chunks.map((part, j) => (
+                  <span key={j} data-piece="">
+                    <InlineRichText text={part} />
+                  </span>
+                ))}
+              </p>
+            )}
+            {bullets.length > 0 && (
+              <ul className="reply-bullets">
+                {bullets.map((b, k) => (
+                  <li key={k} data-piece="">
+                    <InlineRichText text={b} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
       <button type="button" className="finish-reply" aria-label="Show full reply"
         title="Show full reply" onClick={() => skip.current()}>
         <ChevronsRight size={16} />

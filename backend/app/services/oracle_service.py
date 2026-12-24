@@ -77,9 +77,16 @@ def check_oracle() -> str:
         pool = get_thin_pool()
         with pool.acquire() as conn:
             conn.call_timeout = 3000
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM DUAL")
-                cur.fetchone()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("SET TRANSACTION READ ONLY")
+                    cur.execute("SELECT 1 FROM DUAL")
+                    cur.fetchone()
+            finally:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
         return "connected (python-oracledb thin mode)"
     except Exception as exc:
         import re
@@ -108,14 +115,26 @@ def execute_readonly_query(
     pool = get_thin_pool()
     with pool.acquire() as conn:
         conn.call_timeout = timeout_ms
-        with conn.cursor() as cur:
-            cur.execute(sql, params or {})
-            cols = [d[0].lower() for d in cur.description or []]
-            rows = cur.fetchmany(max_rows)
-            return [
-                {col: _serialize_value(val) for col, val in zip(cols, row, strict=False)}
-                for row in rows
-            ]
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SET TRANSACTION READ ONLY")
+                if settings.oracle_schema:
+                    import re
+                    schema = settings.oracle_schema.strip().upper()
+                    if re.fullmatch(r"[A-Z][A-Z0-9_$#]{0,127}", schema):
+                        cur.execute(f'ALTER SESSION SET CURRENT_SCHEMA = "{schema}"')
+                cur.execute(sql, params or {})
+                cols = [d[0].lower() for d in cur.description or []]
+                rows = cur.fetchmany(max_rows)
+                return [
+                    {col: _serialize_value(val) for col, val in zip(cols, row, strict=False)}
+                    for row in rows
+                ]
+        finally:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
 
 
 def execute_approved_query(tool_name: str, params: dict[str, Any]) -> list[dict[str, Any]]:

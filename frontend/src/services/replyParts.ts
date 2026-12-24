@@ -1,5 +1,4 @@
-// A sentence with amounts, a date, a decision qualifier, or a risk warning
-// appears as a whole. Never expose an unfinished figure or provisional verdict.
+// Safe structured markdown parsing for assistant replies (headings, bullets, bold, inline code).
 const atomic = /\d|[•%₹$€£]|\b(?:not|never|no|cannot|approved?|eligible|denied|declined|risk|warning|unavailable|incomplete|unverified|unknown)\b/i;
 
 function fragments(text: string): string[] {
@@ -13,10 +12,47 @@ function fragments(text: string): string[] {
   return chunks.length > 140 ? [text] : chunks;
 }
 
-export function replyParts(text: string) {
-  return text.split(/\n\n+/).map((body) => {
-    const section = /^(Descriptive analysis|Prescriptive next steps)\.\s*/.exec(body);
-    const heading = !section ? '' : section[1] === 'Descriptive analysis' ? 'What the data shows' : 'What to check next';
-    return { heading, chunks: fragments(body.slice(section?.[0].length ?? 0)) };
+export type ReplyBlock = {
+  heading: string;
+  chunks: string[];
+  bullets: string[];
+  divider?: boolean;
+};
+
+export function replyParts(text: string): ReplyBlock[] {
+  return text.split(/\n\n+/).map((raw) => {
+    const trimmed = raw.trim();
+    if (trimmed === '---') {
+      return { heading: '', chunks: [], bullets: [], divider: true };
+    }
+    const section = /^(Descriptive analysis|Prescriptive next steps)\.\s*/.exec(trimmed);
+    if (section) {
+      return {
+        heading: section[1] === 'Descriptive analysis' ? 'What the data shows' : 'What to check next',
+        chunks: fragments(trimmed.slice(section[0].length)),
+        bullets: [],
+      };
+    }
+    const lines = trimmed.split('\n');
+    let heading = '';
+    let rest = lines;
+    const hMatch = /^#{1,4}\s+(.+)$/.exec(lines[0] || '');
+    if (hMatch) {
+      heading = hMatch[1].trim();
+      rest = lines.slice(1);
+    }
+    const bullets: string[] = [];
+    const bodyLines: string[] = [];
+    for (const line of rest) {
+      const bm = /^\s*[-*•]\s+(.+)$/.exec(line);
+      if (bm) bullets.push(bm[1].trim());
+      else if (line.trim()) bodyLines.push(line.trim());
+    }
+    const bodyText = bodyLines.join(' ');
+    return {
+      heading,
+      chunks: bodyText ? fragments(bodyText) : [],
+      bullets,
+    };
   });
 }

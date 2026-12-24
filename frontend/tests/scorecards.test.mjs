@@ -19,11 +19,12 @@ const flow = entry('c360-txn-volume', [
   { cal_month: 11, cal_year: 2025, inflow: 380000, outflow: 150000 },
 ]);
 
-test('all eight starter sets are distinct within each dashboard and safe when empty', () => {
-  assert.equal(Object.keys(overviewIds).length, 8);
+test('desk starter sets are distinct and all-scope starts blank', () => {
+  assert.equal(Object.keys(overviewIds).length, 9);
+  assert.deepEqual(overviewIds['all-scope'], []);
   for (const [dashboard, ids] of Object.entries(overviewIds)) {
     assert.equal(new Set(ids).size, ids.length);
-    assert.ok(ids.length >= 3 && ids.length <= 4);
+    assert.ok(dashboard === 'all-scope' ? ids.length === 0 : ids.length >= 3 && ids.length <= 4);
     assert.deepEqual(scores(dashboard, [], day), []);
   }
 });

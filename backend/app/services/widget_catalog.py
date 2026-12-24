@@ -212,6 +212,7 @@ DASHBOARD_ALL_WIDGETS: dict[str, list[str]] = {
 }
 
 DASHBOARD_SCOPES: dict[str, tuple[str, str]] = {
+    "all-scope": ("all", "All Scope"),
     "customer-360": ("customer", "Customer"),
     "rm": ("relationship-manager", "RM Portfolio"),
     "ceo": ("bank", "Bank-wide"),
