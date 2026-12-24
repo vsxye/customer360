@@ -3,11 +3,11 @@ import type { EChartsOption } from 'echarts';
 import { BarChart, LineChart, PieChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { graphic, init, use, type EChartsType } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
+import { SVGRenderer } from 'echarts/renderers';
 import type { WidgetConfig } from '../types/dashboard';
-import { getMonochromePalette } from '../services/bankingWorkbenchApi';
+import { chartPalette } from '../services/bankingWorkbenchApi';
 
-use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
+use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, SVGRenderer]);
 
 interface Props {
   widget: WidgetConfig;
@@ -49,19 +49,18 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
   const smoothLine = disp?.smoothLine ?? true;
   const areaFill = disp?.areaFill ?? true;
 
-  const reducedMotion =
-    typeof document !== 'undefined' &&
-    (document.documentElement.dataset.motion === 'reduced' ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-  const axisColor = isDark ? '#a1a1aa' : '#52525b';
-  const gridColor = isDark ? 'rgba(63, 63, 70, 0.55)' : 'rgba(228, 228, 231, 0.9)';
+  const axisColor = isDark ? '#d4d5dc' : '#3f414b';
+  const gridColor = isDark ? 'rgba(226, 229, 237, .16)' : 'rgba(114, 118, 130, .18)';
   const borderColor = isDark ? '#111113' : '#ffffff';
   const tooltipBg = isDark ? 'rgba(24, 24, 27, 0.96)' : 'rgba(9, 9, 11, 0.94)';
   const tooltipBorder = isDark ? '#3f3f46' : '#27272a';
   const compactAxisFmt = (val: number) => formatCompactNum(val);
-  const denseXAxis = widget.labels.length > 7;
-  const palette = getMonochromePalette(isDark);
+  const denseXAxis = widget.labels.length > 7 && widget.labels.some(label => label.length > 4);
+  const categoryLabels = {
+    fontSize: 12, color: axisColor, rotate: denseXAxis ? 25 : 0, hideOverlap: true,
+    width: 92, overflow: 'truncate' as const, margin: 12,
+  };
+  const palette = chartPalette(isDark, widget.monochrome);
   const stops = widget.gradient?.filter(hex => /^#[0-9a-f]{6}$/i.test(hex)) ?? [];
   const dir = widget.gradientDirection;
   const spread = widget.gradientSpread;
@@ -100,18 +99,12 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
         }))
       : values;
 
-  const anim: Partial<EChartsOption> = reducedMotion
-    ? { animation: false }
-    : {
-        animation: true,
-        animationDuration: 760,
-        animationEasing: 'cubicOut',
-        animationDurationUpdate: 480,
-        animationEasingUpdate: 'cubicOut',
-        animationDelay: (idx: number) => Math.min(idx * 48, 420),
-      };
+  // Reveal the finished plot once in CSS. Repainting every SVG mark on
+  // every frame stalls input when several reports arrive at once.
+  const anim: Partial<EChartsOption> = { animation: false };
 
   const tooltipBase = {
+    confine: true,
     renderMode: 'richText' as const,
     backgroundColor: tooltipBg,
     borderColor: tooltipBorder,
@@ -143,7 +136,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
           return `${p.name ?? ''}\n${Number(p.value ?? 0).toLocaleString()}${unit} (${p.percent ?? 0}%)`;
         },
       },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10, itemGap: 12 },
+      legend: { type:'scroll', show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10, itemGap: 12 },
       series: [
         {
           type: 'pie',
@@ -151,9 +144,6 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
           center: ['50%', showLegend ? '43%' : '50%'],
           padAngle: 2,
           avoidLabelOverlap: true,
-          animationType: 'expansion',
-          animationEasing: 'cubicOut',
-          animationDuration: reducedMotion ? 0 : 880,
           itemStyle: { borderRadius: 4, borderColor, borderWidth: 2 },
           label: { show: showLabels, formatter: '{b}: {d}%', fontSize: 12, color: axisColor },
           emphasis: { scale: true, scaleSize: 6 },
@@ -181,12 +171,13 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
   }
 
   if (widget.chartType === 'horizontal-bar') {
-    const s = widget.series[0];
-    const barColor = widget.seriesColors?.[0] ?? widget.colorOverride ?? s?.color ?? palette[0];
+    const showKey = showLegend && widget.series.length > 1;
+    const labeled = disp?.showLabels ?? widget.series.length === 1;
     return {
       ...anim,
       tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-      grid: { left: 12, right: 54, top: 12, bottom: 16, containLabel: true },
+      legend: {type:'scroll', show:showKey,bottom:0,textStyle:{fontSize:12,color:axisColor},itemWidth:10,itemHeight:10},
+      grid: { left: 8, right: labeled ? 66 : 15, top: 8, bottom: showKey ? 34 : 12, containLabel: true },
       xAxis: {
         type: 'value',
         axisLabel: { fontSize: 12, color: axisColor, formatter: compactAxisFmt },
@@ -198,25 +189,24 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
         data: widget.labels,
         axisLine: { lineStyle: { color: gridColor } },
         axisTick: { show: false },
-        axisLabel: { fontSize: 13, color: isDark ? '#e4e4e7' : '#18181b', width: 128, overflow: 'truncate' },
+        axisLabel: { fontSize: 12, hideOverlap:true, color: isDark ? '#e4e4e7' : '#18181b', width: 95, overflow: 'truncate' },
       },
-      series: [
-        {
-          name: s?.name ?? 'Value',
+      series: widget.series.map((s,index) => ({
+          name: s.name,
           type: 'bar',
           barMaxWidth: 20,
-          itemStyle: { color: widget.seriesColors?.[0] ?? (barRampAcross(true) ? barColor : horizontalFill ?? barColor), borderRadius: [0, 5, 5, 0] },
+          itemStyle: {color:widget.seriesColors?.[index] ?? (barRampAcross(true) ? s.color : horizontalFill ?? s.color),borderRadius:[0,5,5,0]},
+          labelLayout: {hideOverlap:true},
           label: {
-            show: disp?.showLabels ?? true,
+            show: labeled,
             position: 'right',
             formatter: (params: unknown) => `${formatCompactNum(Number((params as { value?: number }).value ?? 0))}${unit}`,
             fontSize: 12,
             color: axisColor,
             fontWeight: 600,
           },
-          data: widget.seriesColors?.[0] ? (s?.data ?? []) : barDatum(s?.data ?? [], true),
-        },
-      ],
+          data: widget.seriesColors?.[index] ? s.data : barDatum(s.data,true),
+      })),
     };
   }
 
@@ -224,14 +214,14 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     return {
       ...anim,
       tooltip: { ...tooltipBase, trigger: 'axis' },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 12, itemHeight: 3 },
+      legend: { type:'scroll', show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 12, itemHeight: 3 },
       grid: { left: 12, right: 18, top: 18, bottom: showLegend ? 38 : (denseXAxis ? 34 : 20), containLabel: true },
       xAxis: {
         type: 'category',
         data: widget.labels,
         axisLine: { lineStyle: { color: gridColor } },
         axisTick: { show: false },
-        axisLabel: { fontSize: 12, color: axisColor, rotate: denseXAxis ? 28 : 0, hideOverlap: true },
+        axisLabel: categoryLabels,
       },
       yAxis: {
         type: 'value',
@@ -281,10 +271,10 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     return {
       ...anim,
       tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
+      legend: { type:'scroll', show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
       grid: { left: 10, right: 16, top: 16, bottom: showLegend ? 34 : 18, containLabel: true },
-      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: { fontSize: 12, color: axisColor } },
-      yAxis: { type: 'value', axisLabel: { fontSize: 12, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
+      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: categoryLabels },
+      yAxis: { type: 'value', axisLabel: { fontSize: 12, color: axisColor, formatter: compactAxisFmt }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
       series: widget.series.map((s, idx) => ({
         name: s.name,
         type: 'bar',
@@ -306,12 +296,12 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
     return {
       ...anim,
       tooltip: { ...tooltipBase, trigger: 'axis' },
-      legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
+      legend: { type:'scroll', show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
       grid: { left: 10, right: 16, top: 18, bottom: showLegend ? 34 : 18, containLabel: true },
-      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: { fontSize: 12, color: axisColor } },
+      xAxis: { type: 'category', data: widget.labels, axisLine: { lineStyle: { color: gridColor } }, axisLabel: categoryLabels },
       yAxis: [
-        { type: 'value', axisLabel: { fontSize: 12, color: axisColor }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
-        { type: 'value', axisLabel: { fontSize: 12, color: axisColor }, splitLine: { show: false } },
+        { type: 'value', axisLabel: { fontSize: 12, color: axisColor, formatter: compactAxisFmt }, splitLine: { show: showGrid, lineStyle: { color: gridColor } } },
+        { type: 'value', axisLabel: { fontSize: 12, color: axisColor, formatter: compactAxisFmt }, splitLine: { show: false } },
       ],
       series: widget.series.map((s, idx) => {
         const c = widget.seriesColors?.[idx] ?? (widget.colorOverride ? tintHex(widget.colorOverride, idx) : s.color || palette[idx % palette.length]);
@@ -342,14 +332,14 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
   return {
     ...anim,
     tooltip: { ...tooltipBase, trigger: 'axis', axisPointer: { type: 'shadow' } },
-    legend: { show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
+    legend: { type:'scroll', show: showLegend, bottom: 0, textStyle: { fontSize: 13, color: axisColor }, itemWidth: 10, itemHeight: 10 },
     grid: { left: 12, right: 18, top: 20, bottom: showLegend ? 38 : (denseXAxis ? 34 : 20), containLabel: true },
     xAxis: {
       type: 'category',
       data: widget.labels,
       axisLine: { lineStyle: { color: gridColor } },
       axisTick: { show: false },
-      axisLabel: { fontSize: 12, color: axisColor, rotate: denseXAxis ? 28 : 0, width: 88, overflow: 'truncate', hideOverlap: true },
+      axisLabel: categoryLabels,
     },
     yAxis: {
       type: 'value',
@@ -357,7 +347,7 @@ function buildOption(widget: WidgetConfig, isDark: boolean): EChartsOption {
       splitLine: { show: showGrid, lineStyle: { type: 'dashed', color: gridColor } },
     },
     series: widget.series.map((s, idx) => {
-      const seriesRamp = stops.length >= 2 && widget.series.length > 1 && !barRampAcross(false)
+      const seriesRamp = stops.length >= 2 && widget.series.length > 1 && spread !== 'inside' && !barRampAcross(false)
         ? interpolateStop(idx / (widget.series.length - 1))
         : undefined;
       return {
@@ -393,11 +383,18 @@ export function EChartView({ widget, minHeight = 200, dark = false }: Props) {
     const el = containerRef.current;
     if (!el) return;
     if (!chartRef.current) {
-      chartRef.current = init(el);
+      // Reports are bounded. Vector charts keep text crisp without allocating
+      // a separate high-DPI canvas bitmap on every desktop and mobile tile.
+      chartRef.current = init(el, undefined, { renderer: 'svg' });
     }
     chartRef.current.setOption(buildOption(widget, dark), { notMerge: true });
 
-    const observer = new ResizeObserver(() => chartRef.current?.resize());
+    const observer = new ResizeObserver(([entry]) => {
+      const chart = chartRef.current;
+      const { width, height } = entry.contentRect;
+      if (!chart || !width || !height) return;
+      if (Math.abs(chart.getWidth()-width) >= 1 || Math.abs(chart.getHeight()-height) >= 1) chart.resize();
+    });
     observer.observe(el);
 
     return () => {
@@ -412,5 +409,5 @@ export function EChartView({ widget, minHeight = 200, dark = false }: Props) {
     };
   }, []);
 
-  return <div ref={containerRef} style={{ width: '100%', height: '100%', minHeight, flex: 1 }} />;
+  return <div role="img" aria-label={widget.title + ' chart. Select Table to inspect all values.'} ref={containerRef} style={{ width: '100%', height: '100%', minHeight, flex: 1 }} />;
 }

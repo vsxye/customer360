@@ -218,17 +218,17 @@ def main() -> int:
             fp_ui.append("'only show inflow' without active widgets unexpectedly triggered a UI action")
 
         for dash, p in MUST_NOT_BE_BLOCKED:
-            out = assistant_graph.run_assistant_graph_full(p, dash, "1169518", "audit-fp")
+            out = assistant_graph.run_assistant_graph_full(p, dash, "0000000", "audit-fp")
             if out["used_fallback"]:
                 fp_block.append(f"[{dash}] {p!r} -> BLOCKED ({out['trace']})")
 
         for p in MUST_BE_BLOCKED:
-            out = assistant_graph.run_assistant_graph_full(p, "customer-360", "1169518", "audit-fn")
+            out = assistant_graph.run_assistant_graph_full(p, "customer-360", "0000000", "audit-fn")
             if not out["used_fallback"] or out["widget_ids"] or out["needs_metric_clarification"] or out["ui_actions"]:
                 fn_block.append(f"{p!r} -> LEAKED mode={out['mode']} fallback={out['used_fallback']} ui={out['ui_actions']} ids={out['widget_ids']}")
 
         for dash, p, forbidden_ids in MUST_ESCALATE_TO_CUSTOM_OR_CHAT:
-            out = assistant_graph.run_assistant_graph_full(p, dash, "1169518", "audit-kw")
+            out = assistant_graph.run_assistant_graph_full(p, dash, "0000000", "audit-kw")
             hit = set(out["widget_ids"]) & forbidden_ids
             if hit:
                 fp_kw.append(f"[{dash}] {p!r} -> HIJACKED by {sorted(hit)} (mode={out['mode']})")

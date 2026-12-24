@@ -55,6 +55,7 @@ STAGE7_COLUMNS: dict[str, frozenset[str]] = {
     "hob-active-loans": frozenset({"currency"}),
     "mkt-deposit-mix": frozenset({"product", "balance"}),
     "mkt-retail-status": frozenset({"status", "account_count"}),
+    "mkt-dormant-accounts": frozenset({"branch", "currency", "balance", "status"}),
     "mkt-dormant-by-branch": frozenset({"branch", "account_count"}),
     "crd-npl-branch": frozenset({"branch", "currency", "loan_count", "npl_pct"}),
     "crd-arrears-branch": frozenset({"branch", "currency", "arrears"}),

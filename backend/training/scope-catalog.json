@@ -1,0 +1,1816 @@
+{
+  "objects": [
+    "CLTB_ACCOUNT_MASTER_FCUBS",
+    "CLTB_AMOUNT_PAID_FCUBS",
+    "DTMAS_BRN_DETAILS_FCUBS",
+    "DTMAS_CIF_DETAILS",
+    "DTMAS_CIF_DETAILS_FCUBS",
+    "DTMAS_CIF_DETAILS_FCUBS_NBS",
+    "DTMAS_ELCM_FACILITY_FCUBS",
+    "DTMAS_TIME_SERIES",
+    "FTMAS_ATN_BALANCE_FCUBS",
+    "FTMAS_ATN_REVENUE_DETAILS_FCUBS",
+    "FTMAS_ELCM_FACILITY_FCUBS",
+    "FTMAS_FT_FUND_TRANSFER_FCUBS",
+    "NIM_REPORT",
+    "SIASTM_REP_MAINT_DETAIL",
+    "STTM_CUST_PROFESSIONAL_FCUBS",
+    "TVMAS_ACCOUNT_PRODUCTS",
+    "TVMAS_ACCOUNT_PRODUCTS_LOANS",
+    "TVMAS_CAS_COUNT_DET",
+    "TVMAS_CAS_DETAILS",
+    "TVMAS_CL_DETAILS",
+    "TVMAS_GL_DET",
+    "TVMAS_LD_DEPOSIT",
+    "TVMAS_TRANSACTION_CHANNEL",
+    "VW_GL_BAL"
+  ],
+  "queries": {
+    "ACCOUNT_CUSTOMER": {
+      "description": "Resolve a deposit or loan account to its unique customer number.",
+      "requires": [
+        "account_no"
+      ],
+      "scope": "account",
+      "sources": {
+        "TVMAS_ACCOUNT_PRODUCTS": [
+          "ACCOUNT_NO",
+          "CUST_NO"
+        ],
+        "TVMAS_ACCOUNT_PRODUCTS_LOANS": [
+          "ACCOUNT_NO",
+          "CUST_NO"
+        ]
+      }
+    },
+    "ACCOUNT_SUMMARY": {
+      "description": "Deposit, savings, and current accounts with ACY/LCY balances.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_ACCOUNT_PRODUCTS": [
+          "ACCOUNT_NO",
+          "ACCOUNT_STATUS",
+          "CUST_NO",
+          "OPEN_DATE",
+          "PRODUCT",
+          "PRODUCT_CATEGORY"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_BRANCH_CODE",
+          "ACC_CCY",
+          "ACC_CURRENT_BAL_ACY",
+          "ACC_CURRENT_BAL_LCY",
+          "CIF_ACC_NUM",
+          "CIF_NO",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "AGENCY_BRANCH_DEPOSIT_RANK": {
+      "description": "Deposit balances by branch from CASA and term-deposit snapshots, ranked by local-currency balance.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "TVMAS_CAS_COUNT_DET": [
+          "ACC_BRANCH_CODE",
+          "AC_TYPE",
+          "EXEC_DATE",
+          "LCY_BAL"
+        ]
+      }
+    },
+    "AGENCY_INFLOW_BY_ACCOUNT_CURRENCY": {
+      "description": "Credit inflows grouped by transaction branch and credited account currency, measured in MWK. Defaults to month to date.",
+      "requires": [
+        "exec_date",
+        "month_start"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "FTMAS_ATN_BALANCE_FCUBS": [
+          "AC_CCY",
+          "CUST_GL",
+          "DRCR_IND",
+          "EXEC_DATE",
+          "LCY_AMOUNT",
+          "TRN_REF_NO",
+          "TXN_BRANCH"
+        ]
+      }
+    },
+    "AGENCY_TOP_INFLOW_BRANCHES": {
+      "description": "LCY credits on customer accounts, ranked by transaction branch. Defaults to month to date and covers branches rather than individual agents.",
+      "requires": [
+        "exec_date",
+        "month_start"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "FTMAS_ATN_BALANCE_FCUBS": [
+          "AC_CCY",
+          "CUST_GL",
+          "DRCR_IND",
+          "EXEC_DATE",
+          "LCY_AMOUNT",
+          "TRN_REF_NO",
+          "TXN_BRANCH"
+        ]
+      }
+    },
+    "BRANCH_NAME": {
+      "description": "Recorded branch name lookup.",
+      "requires": [
+        "branch_code"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ]
+      }
+    },
+    "CEO_BOTTOM_FEE_BRANCHES": {
+      "description": "Five branches with the lowest fees and commission balance in VW_GL_BAL.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "VW_GL_BAL": [
+          "BALANCE",
+          "BRANCH_CODE",
+          "CATEGORY",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "CEO_COST_TO_INCOME": {
+      "description": "Mapped debit-net expenses divided by mapped credit-net income per branch. Zero denominators are blank.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "SIASTM_REP_MAINT_DETAIL": [
+          "CAPTION_2",
+          "CAPTION_3",
+          "GL_CODE",
+          "REP_ID"
+        ],
+        "TVMAS_GL_DET": [
+          "BRANCH_CODE",
+          "CLOSE_CR_LCY",
+          "CLOSE_DR_LCY",
+          "EXEC_DATE",
+          "GL_CODE",
+          "LEAF"
+        ]
+      }
+    },
+    "CEO_LARGE_LOAN_EXPOSURES": {
+      "description": "Five largest CIB borrower exposures per currency, with masked customer identifiers.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "TOTAL_OUTSTANDING"
+        ]
+      }
+    },
+    "CEO_NPL_BY_SEGMENT": {
+      "description": "Disbursed amounts on loans over 90 days overdue divided by all disbursed amounts, separately by segment and currency.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "LON_ACC_NO",
+          "LON_DIS_AMT",
+          "OD_DAYS"
+        ]
+      }
+    },
+    "CEO_TOP_FEE_BRANCHES": {
+      "description": "Five branches with the highest fees and commission balance in VW_GL_BAL.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "VW_GL_BAL": [
+          "BALANCE",
+          "BRANCH_CODE",
+          "CATEGORY",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "CEO_YOY_PNL": {
+      "description": "Comparable dated GL closing balances by mapped P&L category, in LCY.",
+      "requires": [
+        "exec_date",
+        "prior_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "SIASTM_REP_MAINT_DETAIL": [
+          "CAPTION_2",
+          "CAPTION_3",
+          "GL_CODE",
+          "REP_ID"
+        ],
+        "TVMAS_GL_DET": [
+          "CATEGORY",
+          "CLOSE_CR_LCY",
+          "CLOSE_DR_LCY",
+          "EXEC_DATE",
+          "GL_CODE",
+          "LEAF"
+        ]
+      }
+    },
+    "CFO_BRANCH_PROFIT": {
+      "description": "Mapped branch GL income, expense and net result from MWK-denominated leaf accounts.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "SIASTM_REP_MAINT_DETAIL": [
+          "CAPTION_2",
+          "CAPTION_3",
+          "GL_CODE",
+          "REP_ID"
+        ],
+        "TVMAS_GL_DET": [
+          "BRANCH_CODE",
+          "CLOSE_CR_LCY",
+          "CLOSE_DR_LCY",
+          "CURRENCY_CODE",
+          "EXEC_DATE",
+          "GL_CODE",
+          "LEAF"
+        ]
+      }
+    },
+    "CFO_GL_SUMMARY": {
+      "description": "GL reporting-category balances and dated net interest margin from published NIM report inputs.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "NIM_REPORT": [
+          "AVERAGE_EARNING_ASSETS",
+          "INTEREST_EXPENSE",
+          "INTEREST_INCOME",
+          "REPORT_DATE"
+        ],
+        "SIASTM_REP_MAINT_DETAIL": [
+          "CAPTION_2",
+          "CAPTION_3",
+          "GL_CODE",
+          "REP_ID"
+        ],
+        "TVMAS_GL_DET": [
+          "CATEGORY",
+          "CLOSE_CR_LCY",
+          "CLOSE_DR_LCY",
+          "EXEC_DATE",
+          "GL_CODE",
+          "LEAF"
+        ]
+      }
+    },
+    "CFO_INCOME_COMPOSITION": {
+      "description": "Income from GL report captions, including interest, investment and non-funded income.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "SIASTM_REP_MAINT_DETAIL": [
+          "CAPTION_2",
+          "CAPTION_3",
+          "GL_CODE",
+          "REP_ID"
+        ],
+        "TVMAS_GL_DET": [
+          "CATEGORY",
+          "CLOSE_CR_LCY",
+          "CLOSE_DR_LCY",
+          "EXEC_DATE",
+          "GL_CODE",
+          "LEAF"
+        ]
+      }
+    },
+    "CFO_MTD_PNL": {
+      "description": "Mapped GL period movements per reporting day with the difference from the preceding date.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "SIASTM_REP_MAINT_DETAIL": [
+          "CAPTION_2",
+          "CAPTION_3",
+          "GL_CODE",
+          "REP_ID"
+        ],
+        "TVMAS_GL_DET": [
+          "CATEGORY",
+          "CR_MOV_LCY",
+          "DR_MOV_LCY",
+          "EXEC_DATE",
+          "GL_CODE",
+          "LEAF"
+        ]
+      }
+    },
+    "CREDIT_APPLICATION_INCOME": {
+      "description": "Recorded loan-application income and EMI terms; loan currency does not establish income currency, and recorded income is not verified monthly income.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "CLTB_ACCOUNT_MASTER_FCUBS": [
+          "ACCOUNT_STATUS",
+          "APPLICANT_INCOME",
+          "AUTH_STAT",
+          "CURRENCY",
+          "CUSTOMER_ID",
+          "EMI_AMOUNT",
+          "EMI_FREQ",
+          "EMI_FREQ_UNIT"
+        ]
+      }
+    },
+    "CREDIT_BRANCH_ARREARS": {
+      "description": "Principal, interest, penalty and other arrears by branch and loan currency.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "EXEC_DATE",
+          "LON_INT_ARR",
+          "LON_OTHERS_ARR",
+          "LON_PENALTY_ARR",
+          "LON_PRI_ARR"
+        ]
+      }
+    },
+    "CREDIT_BRANCH_FINANCED": {
+      "description": "Loans booked during the reporting year through the selected snapshot date, grouped by branch and currency.",
+      "requires": [
+        "year_start",
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "BOOKED_DATE",
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "EXEC_DATE",
+          "LON_ACC_NO",
+          "LON_FINANCED_AMT"
+        ]
+      }
+    },
+    "CREDIT_LOAN_EVIDENCE": {
+      "description": "Loan snapshot including repayment frequency and arrears.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_CL_DETAILS": [
+          "CCY_CODE",
+          "CIF_ID",
+          "EMI_AMT",
+          "EXEC_DATE",
+          "FREQUENCY",
+          "LON_ACC_NO",
+          "LON_STATUS",
+          "NO_OF_MISSED_SCHDL",
+          "OD_DAYS",
+          "TOTAL_ARR",
+          "TOTAL_OUTSTANDING",
+          "UNIT"
+        ]
+      }
+    },
+    "CREDIT_NBS_PROFILE_INCOME": {
+      "description": "NBS customer-reference salary and other income; currency, frequency, freshness and verification are unknown. Never substitute as verified monthly income.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS_NBS": [
+          "CUST_NO",
+          "OTHER_INCOME",
+          "SALARY"
+        ]
+      }
+    },
+    "CREDIT_NPL_BY_BRANCH": {
+      "description": "Loans over 90 days overdue as a share of disbursed amounts by branch and currency.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "EXEC_DATE",
+          "LON_ACC_NO",
+          "LON_DIS_AMT",
+          "OD_DAYS"
+        ]
+      }
+    },
+    "CREDIT_PROFILE_INCOME": {
+      "description": "Customer-reference salary and other income; currency, frequency, effective date and verification are unknown.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO",
+          "OTHER_INCOME",
+          "SALARY"
+        ]
+      }
+    },
+    "CREDIT_RECORDED_INCOME": {
+      "description": "Recorded income and expense fields; frequency and verification unknown.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "STTM_CUST_PROFESSIONAL_FCUBS": [
+          "CCY_PERS_INCEXP",
+          "CUSTOMER_NO",
+          "INSURANCE",
+          "LOAN_PAYMENT",
+          "OTHER_EXPENSES",
+          "OTHER_INCOME",
+          "RENT",
+          "SALARY"
+        ]
+      }
+    },
+    "CREDIT_UTILISATION": {
+      "description": "ELCM facility total limit, used limit, and utilisation %.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_ELCM_FACILITY_FCUBS": [
+          "CIF_ID",
+          "LIAB_NO"
+        ],
+        "FTMAS_ELCM_FACILITY_FCUBS": [
+          "EXEC_DATE",
+          "LIAB_NO",
+          "LIMIT_AMT",
+          "LIMIT_UTILISATION"
+        ]
+      }
+    },
+    "CROSS_BORDER_TRANSACTIONS": {
+      "description": "Cross-border transfers filtered by approved network codes.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO"
+        ],
+        "DTMAS_TIME_SERIES": [
+          "CALENDAR_DATE"
+        ],
+        "FTMAS_FT_FUND_TRANSFER_FCUBS": [
+          "CUSTOMER_NO",
+          "EXEC_DATE",
+          "NETWORK_CODE",
+          "TRANSFER_AMT",
+          "TRANSFER_CCY",
+          "TXN_BRANCH",
+          "TXN_REF_NO"
+        ]
+      }
+    },
+    "CUSTOMER_ACCOUNT_OPTIONS": {
+      "description": "Linked products open by the selected date, with their recorded status and currency.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_ACCOUNT_PRODUCTS": [
+          "ACCOUNT_NO",
+          "ACCOUNT_STATUS",
+          "CURRENCY",
+          "CUST_NO",
+          "OPEN_DATE",
+          "PRODUCT"
+        ],
+        "TVMAS_ACCOUNT_PRODUCTS_LOANS": [
+          "ACCOUNT_NO",
+          "ACCOUNT_STATUS",
+          "CURRENCY",
+          "CUST_NO",
+          "OPEN_DATE",
+          "PRODUCT"
+        ]
+      }
+    },
+    "CUSTOMER_CREDIT_HISTORY": {
+      "description": "Historical bank loan snapshots in the selected reporting range, including recorded overdue days, missed schedules, arrears and outstanding by loan currency. These are not an external bureau report or proof that every scheduled instalment was paid on time.",
+      "requires": [
+        "cust_no",
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_CL_DETAILS": [
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "LON_ACC_NO",
+          "NO_OF_MISSED_SCHDL",
+          "OD_DAYS",
+          "TOTAL_ARR",
+          "TOTAL_OUTSTANDING"
+        ]
+      }
+    },
+    "CUSTOMER_LOAN_REPAYMENT": {
+      "description": "Posted loan payments by month and loan currency for the selected customer.",
+      "requires": [
+        "cust_no",
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "CLTB_ACCOUNT_MASTER_FCUBS": [
+          "ACCOUNT_NUMBER",
+          "CURRENCY",
+          "CUSTOMER_ID"
+        ],
+        "CLTB_AMOUNT_PAID_FCUBS": [
+          "ACCOUNT_NUMBER",
+          "AMOUNT_PAID",
+          "PAID_DATE"
+        ]
+      }
+    },
+    "CUSTOMER_PERIODS": {
+      "description": "Recent available dates for deposit and loan snapshots. Not payment dates.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_CAS_DETAILS": [
+          "CIF_NO",
+          "EXEC_DATE"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "CIF_ID",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "CUSTOMER_PROFILE": {
+      "description": "Customer identity, contact, KYC, risk profile, and credit rating from dtmas_cif_details.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_CIF_DETAILS": [
+          "BUSINESS_SEGMENT",
+          "CHECKER_DT_STAMP",
+          "CIF_BRANCH",
+          "CREDIT_RATING",
+          "CUST_NAME",
+          "CUST_NO",
+          "CUST_TYPE",
+          "HOMETELEPHONE",
+          "KYC_DETAILS",
+          "PER_DT_OF_BIRTH",
+          "PER_E_MAIL",
+          "PER_MOBILE_NUMBER",
+          "PER_NATIONAL_ID",
+          "PER_PASSPORT_NO",
+          "PER_SEX",
+          "PPT_EXP_DATE",
+          "RELATIONSHIP_MNGR",
+          "RISK_PROFILE",
+          "RM_ID"
+        ]
+      }
+    },
+    "CUSTOMER_PROFILE_FCUBS": {
+      "description": "Customer profile from the Flexcube customer dimension when the secondary profile feed has no match.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CHECKER_DT_STAMP",
+          "CIF_BRANCH",
+          "CIF_CREATION_DATE",
+          "CREDIT_RATING",
+          "CUST_NAME",
+          "CUST_NO",
+          "CUST_TYPE",
+          "HOMETELEPHONE",
+          "KYC_DETAILS",
+          "MOD_NO",
+          "PER_DT_OF_BIRTH",
+          "PER_E_MAIL",
+          "PER_MOBILE_NUMBER",
+          "PER_NATIONAL_ID",
+          "PER_PASSPORT_NO",
+          "PER_SEX",
+          "PPT_EXP_DATE",
+          "RELATIONSHIP_MNGR",
+          "RISK_PROFILE",
+          "RM_ID"
+        ]
+      }
+    },
+    "CUSTOMER_REFERENCE": {
+      "description": "Check identifier uniqueness in the primary and secondary reference sources.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_CIF_DETAILS": [
+          "CUST_NO"
+        ],
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO"
+        ]
+      }
+    },
+    "CUSTOMER_REVENUE": {
+      "description": "CASA accrued and booked interest at monthly snapshots, plus mapped posted fee and commission entries in LCY.",
+      "requires": [
+        "cust_no",
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "FTMAS_ATN_REVENUE_DETAILS_FCUBS": [
+          "AC_NO",
+          "CATEGORY",
+          "DRCR_IND",
+          "EXEC_DATE",
+          "LCY_AMOUNT",
+          "RELATED_CUSTOMER"
+        ],
+        "SIASTM_REP_MAINT_DETAIL": [
+          "CAPTION_2",
+          "CAPTION_3",
+          "GL_CODE",
+          "REP_ID"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACCR_CR_INT",
+          "ACCR_DR_INT",
+          "CIF_NO",
+          "CREDIT_INTEREST",
+          "DEBIT_INTEREST",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "DELINQUENCY_HISTORY": {
+      "description": "Delinquent loans where OD_DAYS > 0 as of selected date.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_CL_DETAILS": [
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "INTEREST_ARR",
+          "LON_ACC_NO",
+          "OD_DAYS",
+          "PRINCIPAL_ARR",
+          "TOTAL_ARR"
+        ]
+      }
+    },
+    "DEPOSIT_HISTORY": {
+      "description": "Latest available closing balance per account per month.",
+      "requires": [
+        "cust_no",
+        "history_start",
+        "exec_date"
+      ],
+      "scope": "account",
+      "sources": {
+        "DTMAS_TIME_SERIES": [
+          "CALENDAR_DATE"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_BRANCH_CODE",
+          "ACC_CCY",
+          "ACC_CURRENT_BAL_LCY",
+          "CIF_ACC_NUM",
+          "CIF_NO",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "HOB_ACTIVE_LOAN_REPAYMENTS": {
+      "description": "Actual payments during the reporting window for loans active on the selected date, by loan currency.",
+      "requires": [
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "CLTB_AMOUNT_PAID_FCUBS": [
+          "ACCOUNT_NUMBER",
+          "AMOUNT_PAID",
+          "EXEC_DATE",
+          "PAID_DATE"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "CCY_CODE",
+          "EXEC_DATE",
+          "LON_ACC_NO",
+          "LON_STATUS"
+        ]
+      }
+    },
+    "HOB_HNI_DEPOSIT_TREND": {
+      "description": "HNI CASA deposit balances on the reporting date and the corresponding dates in the preceding two years.",
+      "requires": [
+        "exec_date",
+        "prior_date",
+        "prior_two_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_BRANCH_CODE",
+          "ACC_CCY",
+          "ACC_CURRENT_BAL_LCY",
+          "CIF_NO",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "HOB_NET_INTEREST": {
+      "description": "CASA booked and accrued interest components by segment. Net interest follows the Head of Business source formula.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACCR_CR_INT",
+          "ACCR_DR_INT",
+          "ACC_BRANCH_CODE",
+          "ACC_CCY",
+          "CIF_NO",
+          "CREDIT_INTEREST",
+          "DEBIT_INTEREST",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "INFLOW_OUTFLOW": {
+      "description": "Monthly credit inflows vs debit outflows.",
+      "requires": [
+        "cust_no",
+        "history_start",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_TIME_SERIES": [
+          "CALENDAR_DATE",
+          "CAL_MONTH",
+          "CAL_YEAR"
+        ],
+        "FTMAS_ATN_BALANCE_FCUBS": [
+          "AC_CCY",
+          "AC_NO",
+          "DRCR_IND",
+          "EXEC_DATE",
+          "LCY_AMOUNT",
+          "RELATED_CUSTOMER",
+          "TXN_BRANCH"
+        ]
+      }
+    },
+    "LOAN_SUMMARY": {
+      "description": "Loan accounts with principal, interest, and arrears breakdown.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_ACCOUNT_PRODUCTS_LOANS": [
+          "ACCOUNT_NO",
+          "ACCOUNT_STATUS",
+          "BRANCH_CODE",
+          "CUST_NO",
+          "OPEN_DATE",
+          "PRODUCT",
+          "PRODUCT_CATEGORY"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "INTEREST_ARR",
+          "INTEREST_OUTSTANDING",
+          "LON_ACC_NO",
+          "PRINCIPAL_ARR",
+          "PRINCIPAL_OUTSTANDING",
+          "TOTAL_ARR",
+          "TOTAL_OUTSTANDING"
+        ]
+      }
+    },
+    "MARKETING_DORMANT_ACCOUNTS": {
+      "description": "Open, non-frozen dormant deposit accounts by booking branch. Account currency and local-currency balances are distinct. Account numbers are masked.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME",
+          "RECORD_STAT"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_BRANCH_CODE",
+          "ACC_CCY",
+          "ACC_CURRENT_BAL_ACY",
+          "ACC_CURRENT_BAL_LCY",
+          "ACC_DORMANT_STAT",
+          "ACC_FROZEN_STAT",
+          "CIF_ACC_NUM",
+          "EXEC_DATE",
+          "RECORD_STAT"
+        ]
+      }
+    },
+    "MARKETING_DORMANT_BY_BRANCH": {
+      "description": "Distinct open CASA accounts marked dormant, by account branch. Frozen accounts are excluded.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME",
+          "RECORD_STAT"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_BRANCH_CODE",
+          "ACC_CCY",
+          "ACC_DORMANT_STAT",
+          "ACC_FROZEN_STAT",
+          "CIF_ACC_NUM",
+          "EXEC_DATE",
+          "RECORD_STAT"
+        ]
+      }
+    },
+    "MARKETING_RETAIL_DEPOSIT_MIX": {
+      "description": "Current, savings and term deposit balances and percentage shares for retail CIFs.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_CURRENT_BAL_LCY",
+          "ACC_TYPE",
+          "CIF_NO",
+          "EXEC_DATE"
+        ],
+        "TVMAS_LD_DEPOSIT": [
+          "COUNTERPARTY",
+          "EXEC_DATE",
+          "LCY_AMOUNT",
+          "PRODUCT"
+        ]
+      }
+    },
+    "MARKETING_RETAIL_DEPOSIT_TREND": {
+      "description": "Retail deposits at month-end or the current as-of date, with balance change between snapshots.",
+      "requires": [
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_CURRENT_BAL_LCY",
+          "ACC_TYPE",
+          "CIF_NO",
+          "EXEC_DATE"
+        ],
+        "TVMAS_LD_DEPOSIT": [
+          "COUNTERPARTY",
+          "EXEC_DATE",
+          "LCY_AMOUNT"
+        ]
+      }
+    },
+    "MARKETING_RETAIL_GROWTH": {
+      "description": "Distinct retail CIFs created in each month of the reporting year.",
+      "requires": [
+        "year_start",
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CIF_CREATION_DATE",
+          "CUST_NO"
+        ]
+      }
+    },
+    "MARKETING_RETAIL_STATUS": {
+      "description": "Open retail CASA accounts split by active, dormant, frozen and inactive status.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO",
+          "RECORD_STAT"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_DORMANT_STAT",
+          "ACC_FROZEN_STAT",
+          "CIF_ACC_NUM",
+          "CIF_NO",
+          "EXEC_DATE",
+          "RECORD_STAT"
+        ]
+      }
+    },
+    "NBS_RISK_RATING": {
+      "description": "Recorded NBS risk rating; not a numeric bureau score.",
+      "requires": [
+        "cust_no"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS_NBS": [
+          "CUST_NO",
+          "RISK_RATING"
+        ]
+      }
+    },
+    "RECENT_CASH_FLOW": {
+      "description": "Daily local-currency credits and debits over the 30 days ending on the selected date.",
+      "requires": [
+        "cust_no",
+        "history_start",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "FTMAS_ATN_BALANCE_FCUBS": [
+          "AC_CCY",
+          "AC_NO",
+          "DRCR_IND",
+          "EXEC_DATE",
+          "LCY_AMOUNT",
+          "RELATED_CUSTOMER",
+          "TXN_BRANCH"
+        ]
+      }
+    },
+    "RM_ACCOUNT_STATUS": {
+      "description": "Account counts by status for the selected relationship manager.",
+      "requires": [
+        "rm_id",
+        "exec_date"
+      ],
+      "scope": "relationship-manager",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO",
+          "RECORD_STAT",
+          "RELATIONSHIP_MNGR",
+          "RM_ID"
+        ],
+        "TVMAS_CAS_DETAILS": [
+          "ACC_BRANCH_CODE",
+          "ACC_CCY",
+          "ACC_DORMANT_STAT",
+          "ACC_FROZEN_STAT",
+          "CIF_ACC_NUM",
+          "CIF_NO",
+          "EXEC_DATE",
+          "RECORD_STAT"
+        ]
+      }
+    },
+    "RM_ALL_PERFORMANCE": {
+      "description": "Bank-wide performance summary across all uniquely assigned relationship managers: customers, deposit balances (LCY), loan accounts, MWK loan outstanding, and >90 DPD loans. Note: 'Retail' is the pooled retail bucket rather than an individual manager.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO",
+          "RELATIONSHIP_MNGR"
+        ],
+        "TVMAS_CAS_COUNT_DET": [
+          "AC_TYPE",
+          "CIF_NO",
+          "EXEC_DATE",
+          "LCY_BAL"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "LON_ACC_NO",
+          "OD_DAYS",
+          "TOTAL_OUTSTANDING"
+        ]
+      }
+    },
+    "RM_BEST_BY_BRANCH": {
+      "description": "Highest deposit balance (LCY) per deposit-account branch at the reporting date; includes tied leaders. Uses unique recorded customer RM assignments, excludes the pooled Retail bucket, blank managers, missing branch codes and missing balances. This is a deposit leaderboard, not an overall staff rating.",
+      "requires": [
+        "exec_date"
+      ],
+      "scope": "bank",
+      "sources": {
+        "DTMAS_BRN_DETAILS_FCUBS": [
+          "BRANCH_CODE",
+          "BRANCH_NAME"
+        ],
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO",
+          "RELATIONSHIP_MNGR"
+        ],
+        "TVMAS_CAS_COUNT_DET": [
+          "ACC_BRANCH_CODE",
+          "AC_TYPE",
+          "CIF_NO",
+          "EXEC_DATE",
+          "LCY_BAL"
+        ]
+      }
+    },
+    "RM_DEPOSIT_HISTORY": {
+      "description": "Monthly closing CASA and time-deposit balances for the selected relationship manager.",
+      "requires": [
+        "rm_id",
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "relationship-manager",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO",
+          "RELATIONSHIP_MNGR",
+          "RM_ID"
+        ],
+        "TVMAS_CAS_COUNT_DET": [
+          "ACC_BRANCH_CODE",
+          "AC_TYPE",
+          "CIF_NO",
+          "EXEC_DATE",
+          "LCY_BAL"
+        ]
+      }
+    },
+    "RM_HNI_LOAN_HISTORY": {
+      "description": "Monthly HNI outstanding principal for the selected relationship manager, by currency.",
+      "requires": [
+        "rm_id",
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "relationship-manager",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "BUSINESS_SEGMENT",
+          "CUST_NO",
+          "RELATIONSHIP_MNGR",
+          "RM_ID"
+        ],
+        "TVMAS_CL_DETAILS": [
+          "BRANCH_CODE",
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "LON_PRO_OUT"
+        ]
+      }
+    },
+    "RM_LINKED_CUSTOMERS": {
+      "description": "Customer identifiers with a single recorded RM assignment. Entitlements are checked per CIF.",
+      "requires": [
+        "rm_id"
+      ],
+      "scope": "relationship-manager",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO",
+          "RELATIONSHIP_MNGR",
+          "RM_ID"
+        ]
+      }
+    },
+    "RM_LOAN_REPAYMENT": {
+      "description": "CL credit activity in LCY for the selected relationship manager.",
+      "requires": [
+        "rm_id",
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "relationship-manager",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "CUST_NO",
+          "RELATIONSHIP_MNGR",
+          "RM_ID"
+        ],
+        "FTMAS_ATN_BALANCE_FCUBS": [
+          "AC_CCY",
+          "DRCR_IND",
+          "EXEC_DATE",
+          "LCY_AMOUNT",
+          "MODULE",
+          "RELATED_CUSTOMER",
+          "TXN_BRANCH"
+        ]
+      }
+    },
+    "RM_REFERENCE": {
+      "description": "Require an unambiguous non-pooled name for an explicit manager ID.",
+      "requires": [
+        "rm_id"
+      ],
+      "scope": "relationship-manager",
+      "sources": {
+        "DTMAS_CIF_DETAILS_FCUBS": [
+          "RELATIONSHIP_MNGR",
+          "RM_ID"
+        ]
+      }
+    },
+    "TOTAL_ASSETS": {
+      "description": "Total deposit/CASA balance (LCY) as of the selected date.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_CAS_DETAILS": [
+          "ACC_CURRENT_BAL_LCY",
+          "CIF_NO",
+          "EXEC_DATE"
+        ]
+      }
+    },
+    "TOTAL_LIABILITIES": {
+      "description": "Active MWK loan outstanding as of the selected date. Blank for mixed, unknown or non-local currencies.",
+      "requires": [
+        "cust_no",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "TVMAS_CL_DETAILS": [
+          "CCY_CODE",
+          "CIF_ID",
+          "EXEC_DATE",
+          "LON_STATUS",
+          "TOTAL_OUTSTANDING"
+        ]
+      }
+    },
+    "TRANSACTION_CHANNELS": {
+      "description": "Channel-level transaction count and transfer amount by month.",
+      "requires": [
+        "cust_no",
+        "start_date",
+        "exec_date"
+      ],
+      "scope": "customer",
+      "sources": {
+        "DTMAS_TIME_SERIES": [
+          "CALENDAR_DATE",
+          "CAL_MONTH",
+          "CAL_YEAR"
+        ],
+        "TVMAS_TRANSACTION_CHANNEL": [
+          "ACCESS_CHANNEL",
+          "CUST_NO",
+          "DEBIT_AC_NO",
+          "TRANSFER_AMT",
+          "TRANSFER_CCY",
+          "TRN_DT",
+          "TRN_REF_NO"
+        ]
+      }
+    }
+  },
+  "reports": {
+    "agb-branch-deposits": {
+      "desks": [
+        "agency-banking"
+      ],
+      "queries": [
+        "AGENCY_BRANCH_DEPOSIT_RANK"
+      ],
+      "scope": "bank",
+      "title": "Branch Deposit Ranking"
+    },
+    "agb-inflow-by-account-currency": {
+      "desks": [
+        "agency-banking"
+      ],
+      "queries": [
+        "AGENCY_INFLOW_BY_ACCOUNT_CURRENCY"
+      ],
+      "scope": "bank",
+      "title": "Deposit Inflow by Branch and Account Currency"
+    },
+    "agb-top-inflow": {
+      "desks": [
+        "agency-banking"
+      ],
+      "queries": [
+        "AGENCY_TOP_INFLOW_BRANCHES"
+      ],
+      "scope": "bank",
+      "title": "Top 10 Deposit Inflow Branches"
+    },
+    "c360-accounts": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "ACCOUNT_SUMMARY"
+      ],
+      "scope": "customer",
+      "title": "Accounts and balances"
+    },
+    "c360-credit-history": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "CUSTOMER_CREDIT_HISTORY"
+      ],
+      "scope": "customer",
+      "title": "Recorded Loan History"
+    },
+    "c360-credit-utilisation": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "CREDIT_UTILISATION"
+      ],
+      "scope": "customer",
+      "title": "Credit utilisation"
+    },
+    "c360-cross-border": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "CROSS_BORDER_TRANSACTIONS"
+      ],
+      "scope": "customer",
+      "title": "Cross-border transfers"
+    },
+    "c360-delinquency": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "DELINQUENCY_HISTORY"
+      ],
+      "scope": "customer",
+      "title": "Loan delinquency"
+    },
+    "c360-digital-channels": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "TRANSACTION_CHANNELS"
+      ],
+      "scope": "customer",
+      "title": "Transaction channels"
+    },
+    "c360-last-30": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "RECENT_CASH_FLOW"
+      ],
+      "scope": "customer",
+      "title": "30-day cash flow"
+    },
+    "c360-loan-position": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "LOAN_SUMMARY"
+      ],
+      "scope": "customer",
+      "title": "Loan position"
+    },
+    "c360-loan-repayment": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "CUSTOMER_LOAN_REPAYMENT"
+      ],
+      "scope": "customer",
+      "title": "Loan Repayment Trend"
+    },
+    "c360-month-end": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "DEPOSIT_HISTORY"
+      ],
+      "scope": "customer",
+      "title": "Month-end balances"
+    },
+    "c360-net-position": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "TOTAL_ASSETS",
+        "TOTAL_LIABILITIES"
+      ],
+      "scope": "customer",
+      "title": "Net position"
+    },
+    "c360-products": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "ACCOUNT_SUMMARY",
+        "LOAN_SUMMARY"
+      ],
+      "scope": "customer",
+      "title": "Deposit and loan products held"
+    },
+    "c360-profile": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "CUSTOMER_PROFILE",
+        "CUSTOMER_PROFILE_FCUBS"
+      ],
+      "scope": "customer",
+      "title": "Customer profile"
+    },
+    "c360-revenue": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "CUSTOMER_REVENUE"
+      ],
+      "scope": "customer",
+      "title": "Revenue Contribution"
+    },
+    "c360-txn-volume": {
+      "desks": [
+        "customer-360"
+      ],
+      "queries": [
+        "INFLOW_OUTFLOW"
+      ],
+      "scope": "customer",
+      "title": "Monthly cash flow"
+    },
+    "ceo-bottom-branches": {
+      "desks": [
+        "ceo"
+      ],
+      "queries": [
+        "CEO_BOTTOM_FEE_BRANCHES"
+      ],
+      "scope": "bank",
+      "title": "Bottom 5 Branches by Fees and Commission"
+    },
+    "ceo-cost-income": {
+      "desks": [
+        "ceo"
+      ],
+      "queries": [
+        "CEO_COST_TO_INCOME"
+      ],
+      "scope": "bank",
+      "title": "Cost to Income Ratio"
+    },
+    "ceo-large-exposure": {
+      "desks": [
+        "ceo",
+        "credit"
+      ],
+      "queries": [
+        "CEO_LARGE_LOAN_EXPOSURES"
+      ],
+      "scope": "bank",
+      "title": "Large Loan Exposures"
+    },
+    "ceo-npl-segment": {
+      "desks": [
+        "ceo"
+      ],
+      "queries": [
+        "CEO_NPL_BY_SEGMENT"
+      ],
+      "scope": "bank",
+      "title": "NPL Ratios by Segment"
+    },
+    "ceo-top-branches": {
+      "desks": [
+        "ceo"
+      ],
+      "queries": [
+        "CEO_TOP_FEE_BRANCHES"
+      ],
+      "scope": "bank",
+      "title": "Top 5 Branches by Fees and Commission"
+    },
+    "ceo-yoy-pnl": {
+      "desks": [
+        "ceo"
+      ],
+      "queries": [
+        "CEO_YOY_PNL"
+      ],
+      "scope": "bank",
+      "title": "Year-over-year Profit and Loss"
+    },
+    "cfo-branch-profit": {
+      "desks": [
+        "cfo"
+      ],
+      "queries": [
+        "CFO_BRANCH_PROFIT"
+      ],
+      "scope": "bank",
+      "title": "Branch Profitability"
+    },
+    "cfo-gl-summary": {
+      "desks": [
+        "cfo"
+      ],
+      "queries": [
+        "CFO_GL_SUMMARY"
+      ],
+      "scope": "bank",
+      "title": "GL Category KPI Summary"
+    },
+    "cfo-income-mix": {
+      "desks": [
+        "cfo"
+      ],
+      "queries": [
+        "CFO_INCOME_COMPOSITION"
+      ],
+      "scope": "bank",
+      "title": "Revenue and Fee Composition"
+    },
+    "cfo-mtd-pnl": {
+      "desks": [
+        "cfo"
+      ],
+      "queries": [
+        "CFO_MTD_PNL"
+      ],
+      "scope": "bank",
+      "title": "MTD Profit and Loss Movement"
+    },
+    "crd-arrears-branch": {
+      "desks": [
+        "credit"
+      ],
+      "queries": [
+        "CREDIT_BRANCH_ARREARS"
+      ],
+      "scope": "bank",
+      "title": "Arrears Summary by Branch"
+    },
+    "crd-loans-branch": {
+      "desks": [
+        "credit"
+      ],
+      "queries": [
+        "CREDIT_BRANCH_FINANCED"
+      ],
+      "scope": "bank",
+      "title": "Loans Financed by Branch"
+    },
+    "crd-npl-branch": {
+      "desks": [
+        "credit"
+      ],
+      "queries": [
+        "CREDIT_NPL_BY_BRANCH"
+      ],
+      "scope": "bank",
+      "title": "NPL Ratio by Branch"
+    },
+    "hob-active-loans": {
+      "desks": [
+        "head-of-business"
+      ],
+      "queries": [
+        "HOB_ACTIVE_LOAN_REPAYMENTS"
+      ],
+      "scope": "bank",
+      "title": "Active Loan Repayments"
+    },
+    "hob-deposit-trend": {
+      "desks": [
+        "head-of-business"
+      ],
+      "queries": [
+        "HOB_HNI_DEPOSIT_TREND"
+      ],
+      "scope": "bank",
+      "title": "HNI Deposit Trend"
+    },
+    "hob-revenue-kpis": {
+      "desks": [
+        "head-of-business"
+      ],
+      "queries": [
+        "HOB_NET_INTEREST"
+      ],
+      "scope": "bank",
+      "title": "Total Revenue and Net Interest"
+    },
+    "mkt-customer-growth": {
+      "desks": [
+        "marketing"
+      ],
+      "queries": [
+        "MARKETING_RETAIL_GROWTH"
+      ],
+      "scope": "bank",
+      "title": "Retail Customer Growth"
+    },
+    "mkt-deposit-growth": {
+      "desks": [
+        "marketing"
+      ],
+      "queries": [
+        "MARKETING_RETAIL_DEPOSIT_TREND"
+      ],
+      "scope": "bank",
+      "title": "Retail Deposit Growth Trend"
+    },
+    "mkt-deposit-mix": {
+      "desks": [
+        "marketing"
+      ],
+      "queries": [
+        "MARKETING_RETAIL_DEPOSIT_MIX"
+      ],
+      "scope": "bank",
+      "title": "Retail Deposit Mix"
+    },
+    "mkt-dormant-accounts": {
+      "desks": [
+        "marketing"
+      ],
+      "queries": [
+        "MARKETING_DORMANT_ACCOUNTS"
+      ],
+      "scope": "bank",
+      "title": "Dormant Accounts"
+    },
+    "mkt-dormant-by-branch": {
+      "desks": [
+        "marketing"
+      ],
+      "queries": [
+        "MARKETING_DORMANT_BY_BRANCH"
+      ],
+      "scope": "bank",
+      "title": "Dormant Accounts by Branch"
+    },
+    "mkt-retail-status": {
+      "desks": [
+        "marketing"
+      ],
+      "queries": [
+        "MARKETING_RETAIL_STATUS"
+      ],
+      "scope": "bank",
+      "title": "Active and Dormant Retail Accounts"
+    },
+    "rm-account-stats": {
+      "desks": [
+        "rm"
+      ],
+      "queries": [
+        "RM_ACCOUNT_STATUS"
+      ],
+      "scope": "relationship-manager",
+      "title": "RM Account Statistics"
+    },
+    "rm-all-performance": {
+      "desks": [
+        "rm"
+      ],
+      "queries": [
+        "RM_ALL_PERFORMANCE"
+      ],
+      "scope": "bank",
+      "title": "Relationship Manager Performance"
+    },
+    "rm-best-by-branch": {
+      "desks": [
+        "rm"
+      ],
+      "queries": [
+        "RM_BEST_BY_BRANCH"
+      ],
+      "scope": "bank",
+      "title": "Top RM by Branch \u00b7 Deposit Balance"
+    },
+    "rm-deposit-trend": {
+      "desks": [
+        "rm"
+      ],
+      "queries": [
+        "RM_DEPOSIT_HISTORY"
+      ],
+      "scope": "relationship-manager",
+      "title": "RM Deposit Historical Trend"
+    },
+    "rm-loan-repayment": {
+      "desks": [
+        "rm"
+      ],
+      "queries": [
+        "RM_LOAN_REPAYMENT"
+      ],
+      "scope": "relationship-manager",
+      "title": "RM Loan Repayment Trend"
+    },
+    "rm-loan-trend": {
+      "desks": [
+        "rm"
+      ],
+      "queries": [
+        "RM_HNI_LOAN_HISTORY"
+      ],
+      "scope": "relationship-manager",
+      "title": "RM HNI Loan Portfolio Trend"
+    }
+  }
+}

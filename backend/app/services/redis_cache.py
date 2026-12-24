@@ -5,6 +5,8 @@ import json
 from typing import Any
 
 import redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from app.config import settings
 
@@ -13,10 +15,13 @@ _client: redis.Redis | None = None
 
 def _get_client() -> redis.Redis | None:
     global _client
+    if not settings.redis_url:
+        return None
     if _client is not None:
         return _client
     try:
-        _client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=1, decode_responses=True)
+        _client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=0.5, socket_timeout=1,
+                                        retry=Retry(NoBackoff(), 0), decode_responses=True)
         return _client
     except Exception:
         return None

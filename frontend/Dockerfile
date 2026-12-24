@@ -1,8 +1,10 @@
 FROM node:22-alpine AS build
 WORKDIR /app
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
 RUN npm ci
-COPY . .
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src ./src
+COPY public/og-preview.svg public/rumango-logo.png ./public/
 RUN npm run build
 
 FROM nginx:1.27-alpine

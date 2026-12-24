@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from colorsys import hls_to_rgb
 from typing import Any
+from unicodedata import normalize
 
 # Pure monochrome neutral defaults live in the UI. Named colors apply only on explicit user request.
 COLOR_MAP: dict[str, str] = {
@@ -114,6 +115,9 @@ COMMAND_TYPOS = {
     "gradiant": "gradient", "gradent": "gradient", "gredient": "gradient", "graident": "gradient",
     "grdient": "gradient", "grdnt": "gradient", "gradint": "gradient", "gardient": "gradient", "grad": "gradient",
     "chrat": "chart", "chrt": "chart", "wigdet": "widget", "widgit": "widget",
+    "chrts": "charts", "chrats": "charts", "wigdets": "widgets", "widgits": "widgets",
+    "widgts": "widgets", "widgtes": "widgets", "widjets": "widgets", "grphs": "graphs",
+    "graps": "graphs", "grahps": "graphs", "chatrts": "charts", "chartz": "charts",
     "horizonal": "horizontal", "horzontal": "horizontal", "verticle": "vertical", "diaganol": "diagonal",
     "depsit": "deposit", "depsoit": "deposit", "desposit": "deposit", "diposit": "deposit",
     "desposits": "deposits", "dep": "deposit", "inlfow": "inflow", "inflw": "inflow",
@@ -126,6 +130,28 @@ COMMAND_TYPOS = {
     "plz": "please", "pls": "please", "plse": "please", "shw": "show",
 }
 STYLE_TYPOS = {
+    "chnage": "change", "chng": "change", "chage": "change", "chagne": "change",
+    "grph": "graph", "grahp": "graph", "grapgh": "graph", "grapghs": "graphs",
+    "lnie": "line", "lne": "line", "brchart": "bar chart",
+    "tabluar": "tabular", "tabel": "table", "tabels": "tables", "dounut": "donut",
+    **{
+        kind + noun: kind + " " + noun
+        for kind in ("bar", "line", "pie", "donut", "combo", "stacked")
+        for noun in ("chart", "charts", "graph", "graphs")
+    },
+    "yelllow": "yellow", "yello": "yellow", "yellwo": "yellow", "yelloo": "yellow",
+    "nw": "now", "allofthem": "all of them", "allofthese": "all of these",
+    "allofthose": "all of those", "everysingleone": "every single one",
+    **{
+        prefix.replace(" ", "") + noun: prefix + " " + noun
+        for noun in ("widget", "graph", "chart", "plot", "panel", "card", "tile", "visual")
+        for prefix in ("every", "each")
+    },
+    **{
+        prefix.replace(" ", "") + noun: prefix + " " + noun
+        for noun in ("widgets", "graphs", "charts", "plots", "panels", "cards", "tiles", "visuals")
+        for prefix in ("all", "all the", "all of the", "all my")
+    },
     "blu": "blue", "bluu": "blue", "gren": "green", "grean": "green", "yelow": "yellow",
     "yellw": "yellow", "purpel": "purple", "pruple": "purple", "purpl": "purple",
     "ornage": "orange", "organge": "orange", "turqoise": "turquoise", "magneta": "magenta",
@@ -220,6 +246,307 @@ def resolve_color(raw: str) -> str | None:
     return COLOR_MAP.get(token)
 
 
+# Recognize a *complete* canvas instruction before generic data verbs and
+# clause splitting. "Show all widgets in red" changes existing content.
+# "Show loans in red" must still go through report selection and permission checks.
+_SURFACE = r"(?:chart|graph|plot|widget|card|panel|tile|visual)"
+_STYLE_VERB = r"(?:show|display|render|give|make|turn|set|change|paint|dye|tint|recolou?r|colou?r|highlight|shade|switch|apply|use)"
+_STYLE_LEAD = re.compile(
+    r"(?:(?:sure|yes|yeah|yep|ok(?:ay)?|please|kindly|now|then|also|instead|"
+    r"(?:can|could|would|will) (?:you|u))[\s,.!]+){0,5}"
+)
+_STYLE_END = re.compile(r"(?:[, ]+(?:now|instead|please|thanks|again|this time)){0,3}[.!?]*$")
+_COLOR_TARGET = re.compile(
+    r"(?P<previous>them|those|these|(?:these|those) ones)"
+    r"|(?P<latest>it|this|that|this one|that one|(?:the )?(?:last|latest|current)|"
+    rf"(?:the |this |that )?(?:(?:last|latest|current|selected) )?(?:{_SURFACE}|one))"
+    r"|everything|all|(?:all |all of |each of )(?:them|those|these)|(?:them|these|those) all"
+    r"|(?:the )?(?:whole|entire) (?:board|canvas|dashboard)"
+    rf"|(?:(?:all|each|every)(?: of)? )?(?:(?:the|my|our|these|those|visible|open|current) ){{0,3}}{_SURFACE}s"
+    rf"|(?:all|each|every)(?: single)? (?:{_SURFACE}|one)(?: of them)?"
+)
+_COLOR_END = re.compile(rf" (?P<value>{COLOR_VALUE_RE})(?: colou?r)?$")
+_COLOR_START = re.compile(rf"(?P<value>{COLOR_VALUE_RE}) (?:to |for |on |across )?")
+# Only segment run-together words when the *whole command* is a visual
+# verb, a closed target and a known color. Never split report identifiers.
+_JOINED_COLOR = re.compile(
+    rf"(?P<verb>{_STYLE_VERB})(?P<target>it|them|these|those|all(?:of)?them|"
+    rf"all(?:of)?(?:the|my)?{_SURFACE}s|(?:each|every)(?:single)?{_SURFACE})"
+    rf"(?:to|in|as)?(?P<color>{COLOR_NAMES_ALT})"
+)
+
+
+def _style_text(text: str) -> str:
+    text = normalize("NFKC", text).lower().strip()
+    text = re.sub(r"\s*(?:=>|->|:|→)\s*", " ", text)
+    text = re.sub(r"(?<=[a-z])[-_]+(?=[a-z])|\.{2,}", " ", text)
+    text = re.sub(
+        r"\b[a-z]+\b",
+        lambda m: STYLE_TYPOS.get(m[0], COMMAND_TYPOS.get(m[0], m[0])),
+        text,
+    )
+    text = _STYLE_END.sub("", _STYLE_LEAD.sub("", " ".join(text.split()), count=1)).strip()
+    if match := _JOINED_COLOR.fullmatch(text):
+        target = STYLE_TYPOS.get(match["target"], match["target"])
+        text = f"{match['verb']} {target} {match['color']}"
+    return text
+
+
+def _declined_style(text: str) -> bool:
+    # Do not apply a positive fragment of "don't make them red" or
+    # "all charts except NPL". A report filter such as "exclude fees" is data.
+    if not re.search(r"\b(?:do(?:n['’]?t| not)|never|not|except|excluding|without|but)\b", text, re.I):
+        return False
+    command = _style_text(text)
+    return bool(
+        re.search(
+            rf"\b(?:{_SURFACE}s?|them|those|these|this|that|it|everything|all in|"
+            r"make|change|turn|set|tint|shade|dye|colou?rs?|paint|recolou?r)\b", command
+        )
+        and re.search(rf"\b(?:colou?rs?|paint|recolou?r|gradients?|palettes?)\b|{COLOR_VALUE_RE}", command)
+    )
+
+
+def _canvas_color(text: str, active: list[dict[str, str]] | None) -> dict[str, Any] | None:
+    text = _style_text(text)
+    verb = re.match(rf"({_STYLE_VERB}) (?:me )?", text)
+    body = text[verb.end():] if verb else text
+    if hit := _COLOR_END.search(body):
+        target = re.sub(r" (?:in|to|as|with|into|using|to be)$", "", body[:hit.start()])
+    elif hit := _COLOR_START.match(body):
+        target = body[hit.end():]
+    elif verb and verb[1] not in {"show", "render", "display", "give"} and (
+        hit := re.fullmatch(rf"(?P<value>{COLOR_VALUE_RE})", body)
+    ):
+        target = "it"
+    else:
+        return None
+    name = hit["value"]
+    color = resolve_color(name)
+    if not color:
+        return None
+    target = re.sub(r"^(?:the )?colou?rs? (?:of|for|on) | (?:the )?colou?rs?$", "", target)
+    target = re.sub(r" (?:on|in) (?:my |this |the )?(?:dashboard|canvas|board|screen|tab)$", "", target)
+    match = _COLOR_TARGET.fullmatch(target)
+    kind = None
+    ids = []
+    if not match:
+        # A named report after 'show' is still a data request. Style verbs
+        # bind only to a visible, named tile. Never guess the last tile.
+        if not verb or verb[1] in {"show", "render", "display", "give"}:
+            return None
+        if re.search(r"\b(?:series|background|gradient|palette|bars?|lines?|donut|pie|table)\b", target):
+            return None
+        plural = bool(re.match(r"^(?:all|every|each) ", target))
+        key = re.sub(r"^(?:(?:only|all|every|each|of|the) ){1,4}", "", target)
+        key = re.sub(rf" {_SURFACE}s?$", "", key).strip('"')
+        named = [w for w in active or [] if _style_text(w.get("title", "")) == key]
+        aliases = next((keys for alias, keys in TARGET_KEYWORDS if alias == key), [])
+        if not named and not aliases:
+            # A specific but unmatched widget must never fall back to
+            # editing the most recent one or to a dashboard-wide change.
+            if not re.fullmatch(rf"[\w .'\-]+ {_SURFACE}s?", target) or re.search(
+                r"\b(?:bar|line|pie|donut|series|area|stacked|and|then)\b", target
+            ):
+                return None
+        tiles = named or [w for w in active or [] if (w.get("metric_id") or w.get("id")) in aliases]
+        ids = [w.get("tile_id") or w["id"] for w in tiles if w.get("tile_id") or w.get("id")]
+        if not plural and len(ids) != 1:
+            ids = []
+        scope, subject = "widgets", "the selected widgets" if plural else "the selected widget"
+    elif match["latest"]:
+        scope, subject = "latest", "the current widget"
+    elif match["previous"]:
+        scope, kind, subject = "all", "previous", "the previous selection"
+    elif re.search(r"\b(?:chart|graph|plot)s?\b", target):
+        scope, kind, subject = "all", "charts", "all charts"
+    else:
+        scope, kind, subject = "all", "widgets", "all widgets"
+    if name in {"monochrome", "mono", "grayscale", "greyscale"} and kind:
+        return {"type": "reset_colors", "target_kind": kind, "label": f"Reset colors for {subject}"}
+    return {
+        "type": "set_all_colors" if kind else "set_widget_color",
+        "scope": scope,
+        **({"target_kind": kind} if kind else {}),
+        "target_ids": ids,
+        "color": color,
+        "color_name": name,
+        "label": f"Set {subject} to {name}",
+    }
+
+
+# Match a *destination* at the end. In "change bar charts to line charts"
+# the first view is a filter, never the requested output.
+_VIEW_NAMES = {
+    "horizontal-bar": r"horizontal(?: bars?)?|sideways bars?",
+    "stacked-bar": r"stacked(?: bars?)?",
+    "combo": r"combos?|combination|combined|(?:bars? (?:and|&|\+) lines?|lines? (?:and|&|\+) bars?)(?: combo)?",
+    "donut": r"donuts?|doughnuts?|pies?",
+    "line": r"lines?",
+    "bar": r"(?:vertical )?bars?|columns?",
+    "table": r"tables?|tabular|ledger|grid view",
+}
+_VIEW = "(?:" + "|".join(_VIEW_NAMES.values()) + ")"
+_VIEW_NOUN = r"(?:charts?|graphs?|plots?|views?|format)"
+_VIEW_END = re.compile(rf"(?:^| )(?P<view>{_VIEW})(?: {_VIEW_NOUN})?$")
+_VIEW_START = re.compile(rf"^(?:a |an )?(?P<view>{_VIEW})(?: {_VIEW_NOUN})? (?:on|for|across) ")
+_SOURCE = re.compile(rf"\b(?P<view>{_VIEW}) (?P<noun>{_SURFACE}s?)$")
+_VIEW_VERB = re.compile(
+    r"^(change|switch|convert|transform|turn|make|render|set|use|view|show|display|give|"
+    r"replace|flip|format|update|swap|put|draw|plot|apply) "
+)
+_ORDINALS = "first second third fourth fifth sixth seventh eighth ninth tenth".split()
+_ORDINAL = re.compile(r"#?(\d{1,2})(?:st|nd|rd|th)?")
+
+
+def _view_name(view: str) -> str:
+    return next(name for name, rule in _VIEW_NAMES.items() if re.fullmatch(rule, view))
+
+
+def _tile_ids(widgets: list[dict[str, str]]) -> list[str]:
+    ids = [w.get("tile_id") or w.get("id") for w in widgets]
+    return list(dict.fromkeys(ids)) if all(ids) else []
+
+
+def _view_selection(target: str, widgets: list[dict[str, str]], plural: bool) -> list[str]:
+    # Try an exact title before splitting conjunctions, e.g. Profit and Loss.
+    def named(key: str) -> list[str]:
+        key = re.sub(r"^(?:the |my |our )", "", key)
+        key = re.sub(rf" {_SURFACE}s?$", "", key).strip('"')
+        if not key:
+            return []
+        matches = [w for w in widgets if _style_text(w.get("title", "")) == key]
+        if not matches:
+            aliases = next((ids for word, ids in TARGET_KEYWORDS if word == key), [])
+            matches = [w for w in widgets if (w.get("metric_id") or w.get("id")) in aliases]
+        return _tile_ids(matches) if plural or len(matches) == 1 else []
+
+    if matched := named(target):
+        return matched
+    keys = re.split(r"\s*(?:,\s*(?:and\s+)?|\band\b|\s+&\s+)\s*", target)
+    ids = []
+    for key in keys:
+        ordinal = re.sub(rf"\b(?:the|{_SURFACE}s?|ones?|number|no)\b", "", key).strip()
+        if ordinal in _ORDINALS:
+            position = _ORDINALS.index(ordinal) + 1
+        elif digit := _ORDINAL.fullmatch(ordinal):
+            position = int(digit[1])
+        elif ordinal == "last":
+            position = len(widgets)
+        elif matches := named(key):
+            ids.extend(matches)
+            continue
+        else:
+            return []
+        if not 1 <= position <= len(widgets):
+            return []
+        selected = _tile_ids([widgets[position - 1]])
+        if not selected:
+            return []
+        ids.extend(selected)
+    return list(dict.fromkeys(ids))
+
+
+def _canvas_chart_type(text: str, active: list[dict[str, str]] | None) -> dict[str, Any] | None:
+    """Return None for data, {} for clarification, or a bounded display action."""
+    command = _style_text(text)
+    verb = _VIEW_VERB.match(command)
+    data_verb = verb and verb[1] in {"show", "display", "render", "view", "give", "draw", "plot"}
+    body = command[verb.end():] if verb else command
+    body = body.removeprefix("me ")
+    if re.match(r"(?:a |an )?(?:custom )?(?:chart|widget|table|view|graph) (?:of|for|with) ", body):
+        return None
+    if re.search(r"\b(?:do(?:n['’]?t| not)|never|not|except|excluding|exclude|without|but|apart from|leave out)\b", command):
+        if re.search(rf"\b{_VIEW}\b", command) and (
+            re.search(r"\b(?:change|switch|convert|turn|make|set|replace|use|transform)\b", command)
+            or re.search(rf"\b(?:all|every|each|the) (?:{_VIEW} )?{_SURFACE}s?\b", body)
+        ):
+            return {}
+        return None
+    if hit := _VIEW_START.match(body):
+        target = body[hit.end():]
+        if not re.search(rf"\b(?:{_SURFACE}s?|it|them|those|these|this|that|all)\b", target):
+            return None
+    elif hit := _VIEW_END.search(body):
+        target = body[:hit.start()]
+        target = re.sub(r"(?:^| )(?:a|an|the)$", "", target)
+        target = re.sub(r"(?:^| )(?:to|into|as|in|with|using|to be|like|to use|to show)$", "", target)
+        if not target:
+            if not verb or data_verb:
+                return None
+            target = "it"
+    else:
+        # Never mistake an unsupported destination for the source type.
+        if verb and not data_verb and re.search(
+            rf"\b(?:{_SURFACE}s?|it|them|those|these) (?:to|as|into) "
+            r"(?:.+ (?:charts?|graphs?|plots?)|(?:a |an )?(?:heat ?maps?|scatter|spider|radar|bubble|area|histograms?))$",
+            body,
+        ):
+            return {}
+        return None
+    if not verb and not re.search(
+        rf"\b(?:{_SURFACE}s?|it|those|them|these|tables?|bars?|lines?)\b", target
+    ):
+        return None
+    target = re.sub(r"^(?:the )?(?:chart |graph )?type (?:of|for|on) ", "", target)
+    target = re.sub(r" (?:on|in) (?:my |this |the )?(?:dashboard|canvas|board|screen|tab)$", "", target)
+    target = re.sub(r"^(?:just |only )", "", target)
+    target = re.sub(r" (?:view )?types?$", "", target)
+    target = re.sub(r" (?:chart|graph) view$", "", target)
+    # A second instruction should be parsed separately, including the case
+    # "show fees and then change it to bars" after a new report is returned.
+    if re.search(r"(?:\b(?:and|then|also)\b|[,;])\s*(?:show|change|switch|make|turn|set|convert|render|use|display|hide|color|colour|open)\b", target):
+        return None
+    source = None
+    if src := re.search(rf"(?:^| )from (?:a |an )?({_VIEW})(?: {_VIEW_NOUN})?$", target):
+        source = _view_name(src[1])
+        target = target[:src.start()] or "it"
+    elif src := _SOURCE.search(target):
+        source = _view_name(src["view"])
+        target = target[:src.start()] + src["noun"]
+    elif src := re.fullmatch(rf"((?:(?:all|of|the|every|each|my) )*)({_VIEW})", target):
+        source = _view_name(src[2])
+        target = src[1] + ("widgets" if source == "table" else "charts")
+    match = _COLOR_TARGET.fullmatch(target)
+    ordinal = re.match(rf"(?:the |all |my )?(?:{'|'.join(_ORDINALS)}|#?\d+|{_SURFACE}s?)\b", target)
+    if not match and (data_verb or not verb) and not ordinal:
+        return None
+    charts = bool(re.search(r"\b(?:chart|graph|plot)s?\b", target))
+    visible = active or []
+    if source:
+        visible = [w for w in visible if w.get("display_type") == source]
+    if charts and any(w.get("display_kind") for w in active or []):
+        visible = [w for w in visible if w.get("display_kind") == "chart"]
+    if active and not visible:
+        return {}
+    ids = []
+    kind = None
+    if match and match["previous"]:
+        scope, kind = "all", "previous"
+    elif match and match["latest"]:
+        scope = "latest"
+        if source and len(visible) > 1 and re.fullmatch(rf"(?:the )?{_SURFACE}", target):
+            return {}
+        explicit = source or charts or re.search(r"\b(?:last|latest)\b", target)
+        if explicit and visible and any(w.get("display_kind") for w in active or []):
+            scope, ids = "widgets", _tile_ids([visible[-1]])
+    elif match:
+        scope, kind = "all", "charts" if charts else "widgets"
+    else:
+        plural = bool(re.match(r"^(?:all|every|each) ", target))
+        key = re.sub(r"^(?:(?:all|every|each|of|the|my|our) ){1,4}", "", target)
+        scope, ids = "widgets", _view_selection(key, visible, plural)
+    if scope == "widgets" and not ids:
+        return {}
+    view = _view_name(hit["view"])
+    return {
+        "type": "set_chart_type", "chart_type": view, "scope": scope, "target_ids": ids,
+        **({"target_kind": kind} if kind else {}),
+        **({"source_type": source} if source else {}),
+        "label": f"Changed the selected view to {view.replace('-', ' ')}",
+    }
+
+
 def _match_targets(text: str, active_widgets: list[dict[str, str]] | None = None) -> tuple[str, list[str]]:
     lower = text.lower()
     if re.search(r"\b(all|every|everything|entire board|whole dashboard|all charts|all bars|all graphs|all widgets)\b", lower):
@@ -298,6 +625,16 @@ def _parse_single_clause(
 
     if not text:
         return actions, False
+
+    if color := _canvas_color(text, active_widgets):
+        return [color], True
+    if (chart := _canvas_chart_type(text, active_widgets)) is not None:
+        return ([chart] if chart else []), True
+
+    if re.search(r"\b(?:(?:dashboard|canvas|workspace)\s+)?background\b", lower):
+        match = re.search(COLOR_VALUE_RE, lower)
+        if match and (color := resolve_color(match[0])):
+            return [{"type": "set_background", "color": color, "label": "Updated dashboard background"}], True
 
     # Multi-color palette commands ("give me colored graphs for every widget", "make all charts colorful")
     if re.search(
@@ -382,8 +719,9 @@ def _parse_single_clause(
         actions.append({"type": "set_chart_option", "scope": scope, "target_ids": ids, "option": "areaFill", "value": True, "label": "Enabled area fill under line"})
         return actions, True
 
-    # Sorting on existing charts
-    sort = re.search(r"\bsort\b", lower)
+    # "Sort by balance" is a named column operation. It must pass through
+    # the report filter engine, even if the last card happens to be a chart.
+    sort = re.search(r"\bsort\b(?!\s+by\b)", lower)
     if sort:
         scope, ids = _match_targets(lower, active_widgets)
         order = (
@@ -398,7 +736,8 @@ def _parse_single_clause(
     topn_match = re.search(r"\b(?:only\s+show\s+top|show\s+only\s+top|limit\s+(?:(?:the\s+)?(?:chart|bars?|graph|items?)\s+)?to|first)\s+(\d{1,2})\b", lower)
     if topn_match:
         n_val = max(1, min(50, int(topn_match.group(1))))
-        scope, ids = _match_targets(lower, active_widgets)
+        # "Top 5" is also a report alias. Here it limits the current view.
+        scope, ids = _match_targets(lower[:topn_match.start()] + lower[topn_match.end():], active_widgets)
         actions.append({"type": "set_chart_option", "scope": scope, "target_ids": ids, "option": "topN", "value": n_val, "label": f"Limited chart to top {n_val}"})
         return actions, not bool(re.match(r"\d+\s+(?!rows?\b|items?\b|bars?\b|points?\b)[a-z]", lower[topn_match.start(1):]))
 
@@ -541,6 +880,8 @@ def _parse_single_clause(
             scope, ids = _match_targets(target_text, active_widgets)
             if ids or scope == "all" or re.search(r"\b(this|that|it|last|latest|current)\b", target_text):
                 if scope == "all":
+                    if not re.fullmatch(r"(?:(?:all|every|the|my|these|visible|open|of) )*(?:widgets?|charts?|graphs?|cards?|panels?|plots?)", remove_match[0].split(maxsplit=1)[1]):
+                        return [], False
                     actions.append({"type": "clear_board", "label": "Cleared all widgets"})
                 else:
                     actions.append({
@@ -567,14 +908,17 @@ def _parse_single_clause(
             rf"|\b(?:make|turn)\s+(?:.+?\s+){COLOR_VALUE_RE}\s*$)",
             lower,
         )
-        if color_hit:
+        if color_hit and not re.search(r"\b(?:who|which|what|are|is|any)\b.*\bin (?:the )?red\b", lower):
             raw_color = next((g for g in color_hit.groups() if g), "")
             # Guard against English word "black" / "white" / "gold" in data prompts like "gold loans" or "white paper"
             if raw_color and not re.search(r"\b(?:blacklisted|whitelist|blue\s*chip|green\s*field|gold\s+loan|red\s*flag|red\s+herring|gray\s+area|grey\s+area)\b", lower):
                 hex_color = resolve_color(raw_color)
                 if hex_color:
                     # Extract target hint by removing color verb + color token
-                    scope, ids = _match_targets(lower, active_widgets)
+                    # In a data request ("show all loans in red"), "all"
+                    # qualifies the rows. Only style the newly returned tiles.
+                    is_pure = not re.search(r"\b(?:show|load|open|fetch|add|get|give|display|pull|bring|what|how|why|compare|tell|list|find|calculate)\b", lower)
+                    scope, ids = _match_targets(lower, active_widgets) if is_pure else ("latest", [])
                     series_match = re.search(r"\bseries\s*(\d+)\b", lower)
                     series_idx = int(series_match.group(1)) - 1 if series_match else None
                     if raw_color.lower() in {"monochrome", "mono", "grayscale", "greyscale"} and scope == "all":
@@ -598,41 +942,7 @@ def _parse_single_clause(
                     if series_idx is not None and series_idx >= 0:
                         payload["series_index"] = series_idx
                     actions.append(payload)
-                    # Check if this clause also asked for a data query ("show loans in red")
-                    is_pure = not re.search(r"\b(?:show|load|open|fetch|add|get|give|display|pull|bring|what|how|why|compare|tell|list|find|calculate)\b", lower)
                     return actions, is_pure
-
-    # Chart type change — also accept natural forms like "make it a pie", "turn into line graph", "use horizontal bars"
-    chart_type_map: list[tuple[str, str]] = [
-        (r"\bhorizontal\s+bars?(?:\s+chart|\s+graph)?\b", "horizontal-bar"),
-        (r"\bstacked\s+bars?(?:\s+chart|\s+graph)?\b", "stacked-bar"),
-        (r"\bcombo(?:\s+chart)?\b|\bbar\s+and\s+line\b", "combo"),
-        (r"\b(?:donut|doughnut|pie)(?:\s+chart|\s+graph)?\b", "donut"),
-        (r"\bline(?:\s+chart|\s+graph)?\b", "line"),
-        (r"\bbars?(?:\s+chart|\s+graph)?\b", "bar"),
-        (r"\b(?:table|tabular|ledger|grid\s+view)\b", "table"),
-    ]
-    chart_command = re.match(
-        r"^(?:(?:please|could you|can you|would you)\s+)*"
-        r"(change|switch|convert|turn|make|render|set|use|view(?=\s+(?:it|this|that|as|the chart)\b))\b",
-        lower,
-    )
-    requests_new_view = re.match(
-        r"\bmake\s+(?:me\s+)?(?:a\s+)?(?:custom\s+)?(?:chart|widget|table|view)\s+(?:of|for|with)\b",
-        lower[chart_command.start(1):] if chart_command else lower,
-    )
-    if chart_command and not requests_new_view:
-        for pattern, ctype in chart_type_map:
-            if re.search(pattern, lower):
-                scope, ids = _match_targets(lower, active_widgets)
-                actions.append({
-                    "type": "set_chart_type",
-                    "scope": scope,
-                    "target_ids": ids,
-                    "chart_type": ctype,
-                    "label": f"Changed {'all widgets' if scope == 'all' else 'chart'} view to {ctype}",
-                })
-                return actions, True
 
     # Resize / width commands (never hijack "expand on this customer's eligibility")
     if re.search(r"\b(?:make|set|resize|widen|shrink)\b", lower) or re.search(
@@ -685,12 +995,34 @@ def parse_ui_actions(
     ):
         return [], text, False
 
+    if _declined_style(text):
+        return [], "", True
+
+    # A canvas command has no data target. Never let a bare "all" in a
+    # banking request (for example "remove all fees") erase a layout.
+    if re.fullmatch(
+        r"(?:(?:can|could|would) you )?(?:please |pls |plz )?(?:remove|rmv|clear|empty|hide|close|delete|wipe|reset) "
+        r"(?:(?:all|every|the|my|these|visible|open|of|current) )*(?:widgets|widg[e]?ts|wigdets|charts|cards|graphs|panels|"
+        r"canvas|dashboard|board|workspace|every widget|every chart)"
+        r"(?: (?:from|on|in) (?:the |my |this )?(?:canvas|board|dashboard|screen))?(?: please| pls)?[.!?]*",
+        " ".join(text.lower().split()),
+    ):
+        return [{"type":"clear_board", "label":"Cleared the widgets. Your conversation and selection are unchanged."}], "", True
+
     parts = re.split(r'("[^"]*"|#[0-9a-fA-F]+|\b(?:rgb|hsl)\([^)]*\))', text, flags=re.I)
     def normal(chunk, words):
         return re.sub(
             r"\b[\w-]+\b", lambda match: words.get(match[0].casefold(), match[0]), chunk
         )
     text = "".join(part if idx % 2 else normal(part, COMMAND_TYPOS) for idx, part in enumerate(parts))
+    # A conversational prefix may contain a comma. Resolve the whole request
+    # before splitting into actions so "sure, can u ..." leaves no stray query.
+    if color := _canvas_color(text, active_widgets):
+        return [color], "", True
+    # Parse the entire target first. Commas and "and" can join ordinals,
+    # be part of a report name, or describe a combination chart.
+    if (chart := _canvas_chart_type(text, active_widgets)) is not None:
+        return ([chart] if chart else []), "", True
     if re.search(r"\b(?:gradients?|blends?|fades?|colou?r|palette|tint)\b", text, re.I):
         parts = re.split(r'("[^"]*"|#[0-9a-fA-F]+|\b(?:rgb|hsl)\([^)]*\))', text, flags=re.I)
         text = "".join(part if idx % 2 else normal(part, STYLE_TYPOS) for idx, part in enumerate(parts))
@@ -784,7 +1116,7 @@ def parse_ui_actions(
             action_prefix = re.search(
                 r"(?:^|\band\s+|\bthen\s+|;\s*)"
                 r"(?:(?:please|could you|can you|can u)\s+)*"
-                r"(?:add(?=\s*(?:(?:a|an|the)\s*)?$)|apply|use|make|give(?!\s+me\b)|set|paint|brush|recolou?r|colou?r)\b[^;]*$",
+                r"(?:add(?=\s*(?:(?:a|an|the)\s*)?(?:horizontal|vertical|diagonal)?$)|apply|use|make|give(?!\s+me\b)|set|paint|brush|recolou?r|colou?r)\b[^;]*$",
                 before, re.I,
             )
             if action_prefix and re.match(
@@ -824,6 +1156,8 @@ def parse_ui_actions(
 
     for clause in clauses:
         actions, pure = _parse_single_clause(clause, active_widgets)
+        if pure and not actions:
+            return [], "", True
         if actions:
             all_actions.extend(actions)
             if not pure:

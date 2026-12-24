@@ -1,0 +1,75 @@
+/* Motion is scoped to small surfaces and runs only while a request is active.
+   The system and in-app reduced motion rules in styles.css leave a static wave. */
+.loading-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  color: var(--muted);
+  font-size: .9rem;
+  vertical-align: middle;
+}
+.activity-wave {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  width: 1.68em;
+  height: 1.4em;
+  pointer-events: none;
+}
+.loading-status .activity-wave { color: var(--ink); }
+.activity-wave > span {
+  width: .18em;
+  height: 100%;
+  background: currentColor;
+  border-radius: 1em;
+  animation: activity-pulse 1.05s ease-in-out infinite;
+}
+.activity-wave > span:nth-child(1) { height: 58%; animation-delay: -.76s; }
+.activity-wave > span:nth-child(2) { height: 83%; animation-delay: -.64s; }
+.activity-wave > span:nth-child(3) { animation-delay: -.52s; }
+.activity-wave > span:nth-child(4) { height: 83%; animation-delay: -.4s; }
+.activity-wave > span:nth-child(5) { height: 58%; animation-delay: -.28s; }
+@keyframes activity-pulse {
+  0%, 68%, 100% { transform: scaleY(.32); opacity: .46; }
+  34% { transform: scaleY(1); opacity: 1; }
+}
+.exchange .processing { margin-block: .65rem; }
+.processing .loading-status { font-size: .98rem; color: var(--ink); }
+.processing .activity-wave { font-size: 1.18rem; }
+.composer > .loading-status { flex: none; }
+.composer .send.waiting { color: var(--solid-ink); }
+.composer .send.waiting::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  opacity: .21;
+}
+.composer .send.waiting::after { border-width: 2px; animation-duration: .8s; }
+.login form[aria-busy=true] button.primary { opacity: 1; cursor: progress; }
+.boot .activity-wave { font-size: 1.38rem; }
+
+/* Keep the current view legible while the selected scope or report refreshes. */
+.workspace-nav[data-loading=true], .tile[aria-busy=true] .tile-bar { position: relative; }
+.workspace-nav[data-loading=true]::before, .tile[aria-busy=true] .tile-bar::after {
+  content: '';
+  position: absolute;
+  height: 2px;
+  border-radius: 2px;
+  width: 22%;
+  left: 9%;
+  bottom: 0;
+  background: currentColor;
+  pointer-events: none;
+  animation: loading-sweep 1.28s ease-in-out infinite;
+}
+.tile[aria-busy=true] .tile-bar::after { top: 0; }
+.tile[aria-busy=true] .tile-bar button[aria-busy=true] { opacity: 1; color: var(--ink); }
+@keyframes loading-sweep {
+  0% { transform: translateX(0) scaleX(.25); opacity: .18; }
+  45% { transform: translateX(136%) scaleX(1.6); opacity: .94; }
+  100% { transform: translateX(272%) scaleX(.25); opacity: .18; }
+}
+.tool-panel .tool-output { animation: appear .24s var(--ease-out); }

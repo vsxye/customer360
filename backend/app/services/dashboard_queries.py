@@ -29,6 +29,7 @@ BRANCHES = """
     SELECT branch_code, MAX(branch_name) AS branch_name
     FROM dtmas_brn_details_fcubs
     GROUP BY branch_code
+    HAVING COUNT(DISTINCT TRIM(branch_name)) = 1
 """
 CIF_SEGMENTS = """
     SELECT cust_no, MIN(business_segment) AS business_segment
@@ -38,13 +39,12 @@ CIF_SEGMENTS = """
 """
 RM_CUSTOMERS = """
     SELECT c.cust_no FROM dtmas_cif_details_fcubs c
-    WHERE c.relationship_mngr = (
-        SELECT MIN(anchor.relationship_mngr)
-        FROM dtmas_cif_details_fcubs anchor
-        WHERE anchor.cust_no = :cust_no
-        HAVING COUNT(DISTINCT anchor.relationship_mngr) = 1
-    )
+    WHERE c.cust_no IS NOT NULL
     GROUP BY c.cust_no
+    HAVING COUNT(*) = COUNT(c.rm_id) AND COUNT(DISTINCT c.rm_id) = 1
+       AND MIN(c.rm_id) = :rm_id
+       AND COUNT(DISTINCT TRIM(c.relationship_mngr)) = 1
+       AND UPPER(MIN(TRIM(c.relationship_mngr))) <> 'RETAIL'
 """
 # Current data uses the first column for CASA customer class and the LD view for
 # term deposits. The report uses the local-currency balances published by each feed.
@@ -83,7 +83,8 @@ NPL_COLUMNS = """
 DATE_ONLY = ("exec_date",)
 HISTORY = ("start_date", "exec_date")
 CUSTOMER_HISTORY = ("cust_no", *HISTORY)
-RM_SNAPSHOT = ("cust_no", "exec_date")
+RM_SNAPSHOT = ("rm_id", "exec_date")
+RM_HISTORY = ("rm_id", *HISTORY)
 
 
 def _fee_ranking(order: str) -> str:
@@ -117,7 +118,9 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
                SUM(p.amount_paid) AS amount_paid
         FROM cltb_amount_paid_fcubs p
         JOIN (SELECT account_number, MAX(currency) AS currency
-              FROM cltb_account_master_fcubs WHERE customer_id = :cust_no GROUP BY account_number) l
+              FROM cltb_account_master_fcubs GROUP BY account_number
+              HAVING COUNT(DISTINCT customer_id) = 1 AND MIN(customer_id) = :cust_no
+                 AND COUNT(DISTINCT currency) = 1) l
           ON l.account_number = p.account_number
         WHERE p.paid_date >= :start_date AND p.paid_date < :exec_date + 1
         GROUP BY TRUNC(p.paid_date, 'MM'), l.currency
@@ -204,7 +207,8 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         "Five largest CIB borrower exposures per currency, with masked customer identifiers.", f"""
         SELECT borrower_ref, currency, outstanding_amount, exposure_rank
         FROM (
-            SELECT SUBSTR(l.cif_id,-4) AS borrower_ref, l.ccy_code AS currency,
+            SELECT CASE WHEN LENGTH(l.cif_id) > 4 THEN SUBSTR(l.cif_id,LENGTH(l.cif_id)-3,4)
+                           ELSE 'MASKED' END AS borrower_ref, l.ccy_code AS currency,
                    SUM(l.total_outstanding) AS outstanding_amount,
                    ROW_NUMBER() OVER (PARTITION BY l.ccy_code ORDER BY SUM(l.total_outstanding) DESC, l.cif_id) AS exposure_rank
             FROM tvmas_cl_details l
@@ -274,7 +278,7 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
     ),
     "rm-account-stats": DashboardMetric(
         "RM Account Statistics", "RM_ACCOUNT_STATUS", RM_SNAPSHOT, "relationship-manager",
-        "Account counts by status for the selected customer's uniquely assigned relationship manager.", f"""
+        "Account counts by status for the selected relationship manager.", f"""
         SELECT {CAS_STATUS} AS account_status, COUNT(DISTINCT a.cif_acc_num) AS account_count
         FROM tvmas_cas_details a JOIN ({RM_CUSTOMERS}) r ON r.cust_no=a.cif_no
         WHERE a.exec_date=:exec_date
@@ -283,8 +287,8 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         """,
     ),
     "rm-deposit-trend": DashboardMetric(
-        "RM Deposit Historical Trend", "RM_DEPOSIT_HISTORY", CUSTOMER_HISTORY, "relationship-manager",
-        "Monthly closing CASA and time-deposit balances for the selected customer's relationship manager.", f"""
+        "RM Deposit Historical Trend", "RM_DEPOSIT_HISTORY", RM_HISTORY, "relationship-manager",
+        "Monthly closing CASA and time-deposit balances for the selected relationship manager.", f"""
         SELECT a.exec_date, SUM(a.lcy_bal) AS deposit_balance_lcy
         FROM tvmas_cas_count_det a JOIN ({RM_CUSTOMERS}) r ON r.cust_no=a.cif_no
         WHERE a.exec_date BETWEEN :start_date AND :exec_date
@@ -294,7 +298,7 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         """,
     ),
     "rm-loan-trend": DashboardMetric(
-        "RM HNI Loan Portfolio Trend", "RM_HNI_LOAN_HISTORY", CUSTOMER_HISTORY, "relationship-manager",
+        "RM HNI Loan Portfolio Trend", "RM_HNI_LOAN_HISTORY", RM_HISTORY, "relationship-manager",
         "Monthly HNI outstanding principal for the selected relationship manager, by currency.", f"""
         SELECT l.exec_date, l.ccy_code AS currency, SUM(l.lon_pro_out) AS principal_outstanding
         FROM tvmas_cl_details l JOIN ({RM_CUSTOMERS}) r ON r.cust_no=l.cif_id
@@ -305,8 +309,8 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         """,
     ),
     "rm-loan-repayment": DashboardMetric(
-        "RM Loan Repayment Trend", "RM_LOAN_REPAYMENT", CUSTOMER_HISTORY, "relationship-manager",
-        "CL credit activity in LCY for the selected customer's relationship manager.", f"""
+        "RM Loan Repayment Trend", "RM_LOAN_REPAYMENT", RM_HISTORY, "relationship-manager",
+        "CL credit activity in LCY for the selected relationship manager.", f"""
         SELECT TRUNC(t.exec_date, 'MM') AS month_start, SUM(t.lcy_amount) AS repayments_lcy
         FROM ftmas_atn_balance_fcubs t JOIN ({RM_CUSTOMERS}) r ON r.cust_no=t.related_customer
         WHERE t.exec_date >= :start_date AND t.exec_date < :exec_date + 1
@@ -460,6 +464,22 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         ORDER BY exec_date
         """,
     ),
+    "mkt-dormant-accounts": DashboardMetric(
+        "Dormant Accounts", "MARKETING_DORMANT_ACCOUNTS", DATE_ONLY, "bank",
+        "Open, non-frozen dormant deposit accounts by booking branch. Account currency and local-currency balances are distinct. Account numbers are masked.",
+        f"""
+        SELECT CASE WHEN LENGTH(a.cif_acc_num) > 4
+                    THEN SUBSTR(a.cif_acc_num,LENGTH(a.cif_acc_num)-3,4) ELSE 'MASKED' END AS account_ref,
+               a.acc_branch_code AS branch_code, b.branch_name,
+               a.acc_ccy AS currency, a.acc_current_bal_acy AS balance_acy,
+               a.acc_current_bal_lcy AS balance_lcy, 'Dormant' AS account_status
+        FROM tvmas_cas_details a
+        LEFT JOIN ({BRANCHES}) b ON b.branch_code=a.acc_branch_code
+        WHERE a.exec_date=:exec_date AND a.record_stat='O' AND a.acc_dormant_stat='Y'
+          AND NVL(a.acc_frozen_stat,'N')<>'Y' AND a.cif_acc_num IS NOT NULL
+        ORDER BY a.acc_current_bal_lcy DESC NULLS LAST, a.acc_branch_code, a.cif_acc_num
+        """, 250,
+    ),
     "mkt-dormant-by-branch": DashboardMetric(
         "Dormant Accounts by Branch", "MARKETING_DORMANT_BY_BRANCH", DATE_ONLY, "bank",
         "Distinct open CASA accounts marked dormant, by account branch. Frozen accounts are excluded.",
@@ -529,8 +549,8 @@ DASHBOARD_METRICS: dict[str, DashboardMetric] = {
         WHERE a.exec_date=:exec_date AND TRIM(a.ac_type) IN ('Demand Account','Savings Account','TD Account','Time Deposit')
         GROUP BY a.acc_branch_code,b.branch_name
         ORDER BY deposit_balance_lcy DESC NULLS LAST,a.acc_branch_code
-        FETCH FIRST 10 ROWS ONLY
-        """, 10,
+        FETCH FIRST 250 ROWS ONLY
+        """, 250,
     ),
     "agb-inflow-by-account-currency": DashboardMetric(
         "Deposit Inflow by Branch and Account Currency", "AGENCY_INFLOW_BY_ACCOUNT_CURRENCY",

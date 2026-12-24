@@ -1,0 +1,202 @@
+[
+  {
+    "desk": "customer-360",
+    "id": "c360-accounts",
+    "prompt": "Quick one before I call this client, what have they got sitting in each deposit account?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-month-end",
+    "prompt": "Can I get their closing deposit figures at the end of each month?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-loan-repayment",
+    "prompt": "Need what this borrower actually paid back, month by month, split by loan currency."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-digital-channels",
+    "prompt": "Which channels did this customer use to transact with us?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-credit-utilisation",
+    "prompt": "How much of their approved credit limit is already in use?"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-deposit-trend",
+    "prompt": "For my own book, how have month end CASA and term deposit balances moved?"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-loan-trend",
+    "prompt": "My HNI clients, outstanding principal each month by ccy pls."
+  },
+  {
+    "desk": "rm",
+    "id": "rm-best-by-branch",
+    "prompt": "Who holds the biggest deposit book at each branch? Keep any tied RMs."
+  },
+  {
+    "desk": "rm",
+    "id": "rm-all-performance",
+    "prompt": "I need to see how our relationship managers compare across the bank on deposits and loan counts."
+  },
+  {
+    "desk": "rm",
+    "id": "rm-account-stats",
+    "prompt": "How many accounts under this manager fall into each account status?"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-yoy-pnl",
+    "prompt": "Put the P&L next to the same point a year ago for the board meeting."
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-cost-income",
+    "prompt": "What share of income are we spending on running costs at each branch?"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-bottom-branches",
+    "prompt": "Which five outlets brought in the least from commissions and fees?"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-npl-segment",
+    "prompt": "Need the bad loan percentage for each business segment, keep currencies separate."
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-large-exposure",
+    "prompt": "Show the five biggest CIB borrower exposures in each currency, masked IDs are fine."
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-branch-profit",
+    "prompt": "Which branches made money and which ran at a loss on the MWK books?"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-income-mix",
+    "prompt": "How's our income split between interest, investment and non funded business?"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-gl-summary",
+    "prompt": "Pull the GL balances by reporting category with the net interest margin."
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-mtd-pnl",
+    "prompt": "Walk me through how P and L moved day by day so far this month."
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-branch-profit",
+    "prompt": "Branch wise net result after expenses please, local books only."
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-deposit-trend",
+    "prompt": "How do HNI deposits stack up against the same date in each of the last two years?"
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-active-loans",
+    "prompt": "Just the loans still active at cutoff, how much was repaid in each currency?"
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis",
+    "prompt": "Can you break net interest down by customer segment for my business review?"
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-deposit-trend",
+    "prompt": "High net worth clients' CASA balances, this year versus the prior two."
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis",
+    "prompt": "Need the segment split of interest booked and accrued on CASA."
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-retail-status",
+    "prompt": "Give me the retail account split, active vs dormant vs frozen vs inactive."
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-deposit-mix",
+    "prompt": "How much of the retail deposit pot is in savings, current and term accounts respectively?"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-customer-growth",
+    "prompt": "How many new retail customers did we sign up each month this year?"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-dormant-by-branch",
+    "prompt": "Dormant CASA count per branch pls, leave out frozen accounts."
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-deposit-growth",
+    "prompt": "How's the total retail deposit balance changing between month ends?"
+  },
+  {
+    "desk": "credit",
+    "id": "crd-arrears-branch",
+    "prompt": "Give me principal and interest past due by lending branch in the original loan currencies."
+  },
+  {
+    "desk": "credit",
+    "id": "crd-npl-branch",
+    "prompt": "What proportion of disbursements at each branch is over 90 days late?"
+  },
+  {
+    "desk": "credit",
+    "id": "crd-loans-branch",
+    "prompt": "New lending booked year to date, split by branch and ccy."
+  },
+  {
+    "desk": "credit",
+    "id": "crd-arrears-branch",
+    "prompt": "Can I see total arrears including penalties for every branch?"
+  },
+  {
+    "desk": "credit",
+    "id": "crd-npl-branch",
+    "prompt": "Branch level non performing loan percentages, one figure per currency."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-top-inflow",
+    "prompt": "Which ten branches saw the most money coming into customer accounts this month?"
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits",
+    "prompt": "Rank the branches by deposits held, including fixed deposits, in local money."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency",
+    "prompt": "Please split incoming deposits at every branch by the currency of the account credited."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-top-inflow",
+    "prompt": "Top ten outlets on deposits coming in MTD, measured in kwacha."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits",
+    "prompt": "Which branches hold the largest combined CASA and term balances at close?"
+  }
+]

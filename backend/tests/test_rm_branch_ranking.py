@@ -80,8 +80,6 @@ def test_rm_branch_answer_and_widget_are_grounded(monkeypatch):
 
 
 def test_bank_wide_rm_report_enforces_bank_reporting_access(monkeypatch):
-    import time
-
     from app.config import settings
     from app.main import create_app
 
@@ -89,8 +87,7 @@ def test_bank_wide_rm_report_enforces_bank_reporting_access(monkeypatch):
     monkeypatch.setattr(settings, 'app_env', 'production')
     monkeypatch.setattr(settings, 'flask_secret_key', 'test-key-for-rm-access-control-' * 2)
     client = create_app().test_client()
-    with client.session_transaction() as session:
-        session['user'] = {'exp': time.time() + 3600, 'realm_access': {'roles': ['customer_360_all']}}
+    monkeypatch.setattr('app.auth.current_staff', lambda: {'roles': ['customer_360_all'], 'allowed_cifs': []})
     response = client.post('/api/assistant/query', json={
         'prompt': 'Branchwise give me the best performing RM', 'dashboard_id': 'rm', 'cif': '1234',
     })

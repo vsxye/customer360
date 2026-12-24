@@ -1,0 +1,6 @@
+# Used only by the operator-initiated one-shot importer. Never used to start the API.
+services:
+  maintenance:
+    networks: [private, oracle_import]
+networks:
+  oracle_import: {}

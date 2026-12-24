@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  // Build-time only. Neither storage nor a server response selects a test data source.
+  define: { __C360_TEST_FIXTURE__: false },
   server: {
     port: 5173,
     host: 'localhost',

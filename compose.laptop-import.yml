@@ -1,0 +1,40 @@
+# One-shot PostgreSQL importers. The disposable database cannot reach the runtime network.
+x-reader: &reader
+  image: customer360-laptop-backend:2026.12.24.2
+  pull_policy: never
+  restart: "no"
+  logging:
+    driver: none
+  entrypoint: ["/app/.venv/bin/python", "-m", "app.db.import_export", "--from-postgres"]
+  environment:
+    REPORTING_BACKEND: postgres
+    DEMO_ENABLED: "false"
+    DEMO_ONLY: "false"
+    POSTGRES_URL: postgresql+psycopg://appowner:${C360_LOCAL_DB_KEY:?}@postgres:5432/customer360_local
+    POSTGRES_DSN: postgresql://appowner:${C360_LOCAL_DB_KEY:?}@postgres:5432/customer360_local
+services:
+  local-reader:
+    <<: *reader
+    networks: [private, restore]
+  oracle-reader:
+    <<: *reader
+    entrypoint: ["/app/.venv/bin/python", "-m", "app.db.oracle_refresh"]
+    networks: [private, source]
+  external-reader:
+    <<: *reader
+    networks: [private, source]
+  restore:
+    image: pgvector/pgvector:pg17
+    pull_policy: never
+    restart: "no"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: incoming
+    networks: [restore]
+    # PostgreSQL error output may include data from the input dump.
+    logging:
+      driver: none
+networks:
+  restore:
+    internal: true
+  source: {}
