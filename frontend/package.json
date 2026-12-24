@@ -4,11 +4,12 @@
   "version": "1.0.0",
   "type": "module",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test": "node --experimental-strip-types --test tests/data.test.mjs tests/scorecards.test.mjs tests/operations.test.mjs tests/scenarios.test.mjs tests/reportChecks.test.mjs preview/commands.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

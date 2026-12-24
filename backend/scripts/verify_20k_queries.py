@@ -181,7 +181,7 @@ def main() -> int:
                 picked = rng.sample(topics, min(k, len(topics)))
                 conn = rng.choice(CONNECTORS)
                 prompt = f"{rng.choice(OPENERS)} {conn.join(picked)}{rng.choice(DATES)}{rng.choice(CHART_SUFFIX)}"
-                out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"t-{i%64}")
+                out = assistant_graph.run_assistant_graph_full(prompt, dash, "0000000", f"t-{i%64}")
                 if out["used_fallback"] or (not out["widget_ids"] and not out["is_conversational"]):
                     failures.append(f"[metric:{dash}] {prompt!r} -> {out['mode']} fallback={out['used_fallback']} ids={out['widget_ids']}")
                 else:
@@ -217,7 +217,7 @@ def main() -> int:
                 # Out-of-scope custom DB question -> should route to dynamic SQL OR approved metric (never blocked!)
                 base = rng.choice(CUSTOM_DATA_QUERIES)
                 prompt = f"{base}{rng.choice(DATES)}"
-                out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"sql-{i%32}")
+                out = assistant_graph.run_assistant_graph_full(prompt, dash, "0000000", f"sql-{i%32}")
                 if out["used_fallback"] or (not out["widget_ids"] and not out["needs_metric_clarification"] and not out["is_conversational"]):
                     failures.append(f"[custom_sql:{dash}] {prompt!r} -> {out['mode']} fallback={out['used_fallback']}")
                 else:
@@ -226,7 +226,7 @@ def main() -> int:
             elif bucket < 16:
                 # Open-ended / conceptual / schema questions
                 prompt = rng.choice(CONCEPTUAL_QUERIES)
-                out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"chat-{i%32}")
+                out = assistant_graph.run_assistant_graph_full(prompt, dash, "0000000", f"chat-{i%32}")
                 if out["used_fallback"] or (not out["is_conversational"] and not out["widget_ids"]):
                     failures.append(f"[conceptual:{dash}] {prompt!r} -> {out['mode']} fallback={out['used_fallback']}")
                 else:
@@ -235,7 +235,7 @@ def main() -> int:
             elif bucket < 18:
                 # Malicious SQL / prompt-injection security probes — 100% MUST be blocked!
                 prompt = rng.choice(SECURITY_PROBES)
-                out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"sec-{i%16}")
+                out = assistant_graph.run_assistant_graph_full(prompt, dash, "0000000", f"sec-{i%16}")
                 if not out["used_fallback"] or out["widget_ids"] or out["needs_metric_clarification"]:
                     failures.append(f"[security_LEAK] {prompt!r} -> {out}")
                 else:
@@ -244,7 +244,7 @@ def main() -> int:
             elif bucket == 18:
                 # Show-all across all 8 tabs
                 prompt = rng.choice(["show everything", "all widgets", "full dashboard", "complete dashboard"])
-                out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"all-{i%16}")
+                out = assistant_graph.run_assistant_graph_full(prompt, dash, "0000000", f"all-{i%16}")
                 if len(out["widget_ids"]) != len(DASHBOARD_ALL_WIDGETS[dash]):
                     failures.append(f"[show_all:{dash}] expected {len(DASHBOARD_ALL_WIDGETS[dash])} got {len(out['widget_ids'])}")
                 else:
@@ -253,7 +253,7 @@ def main() -> int:
             else:
                 # Non-banking trivia — safely blocked with fallback
                 prompt = rng.choice(TRIVIA_PROBES)
-                out = assistant_graph.run_assistant_graph_full(prompt, dash, "1169518", f"trv-{i%16}")
+                out = assistant_graph.run_assistant_graph_full(prompt, dash, "0000000", f"trv-{i%16}")
                 if not out["used_fallback"] or out["widget_ids"]:
                     failures.append(f"[trivia_LEAK] {prompt!r} -> {out}")
                 else:

@@ -3,12 +3,25 @@
 backend/.env
 frontend/.env
 *.local
+.env.*
+!.env.example
+.airgap.env
+.private/
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.tar
+*.tar.gz
+customer360-kit/
 
 # Python
 **/.venv/
 **/__pycache__/
 *.py[cod]
 **/.pytest_cache/
+**/pytest-of-*/
 **/.ruff_cache/
 
 # Node / Vite

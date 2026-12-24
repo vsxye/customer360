@@ -1,0 +1,137 @@
+/* Inside the shared dialog frame, slide the list and the detail page independently. */
+.specialist-deck { --bot-base: var(--panel); --bot-tint: 70%; }
+:root[data-theme=dark] .specialist-deck { --bot-tint: 55%; }
+:root[data-surface=glass] .specialist-deck { --bot-base: var(--frost-panel); }
+.dialog-inner:has(.specialist-deck) > header:has(button:first-child) {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 3fr) 1fr;
+  padding-inline-start: 1rem;
+  text-align: center;
+}
+.dialog-inner:has(.specialist-deck) > header button:first-child { justify-self: start; white-space: nowrap; }
+.dialog-inner:has(.specialist-deck) > header button:last-child { justify-self: end; }
+.specialist-deck {
+  position: relative;
+  overflow: clip;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.specialist-list, .specialist-profile {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .55rem 1.3rem 1.25rem;
+  scrollbar-width: thin;
+  transition: transform .28s var(--ease-out), opacity .22s ease;
+}
+.specialist-list[inert], .specialist-profile[inert] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: transform .28s var(--ease-out), opacity .2s ease, visibility 0s linear .28s;
+}
+.specialist-list[inert] { transform: translateX(-100%); }
+.specialist-profile[inert] { transform: translateX(100%); }
+
+.specialist-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .9rem .6rem;
+}
+.specialist-grid, .specialist-notice, .specialist-list > p { grid-column: 1 / -1; }
+.specialist-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+}
+.specialist-grid:has(> :only-child) { grid-template-columns: 1fr; }
+.specialist-grid button {
+  justify-content: start;
+  min-height: 4.7rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  background: var(--bot-base);
+  gap: .8rem;
+  border-radius: .95rem;
+  text-align: left;
+}
+.specialist-grid button[aria-current] { border-color: var(--line-strong); background: var(--surface); }
+.specialist-grid button > svg { margin-left: auto; color: var(--muted); transition: transform .18s var(--ease-out); }
+.specialist-grid button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface); }
+.specialist-grid button:hover > svg, .specialist-grid button:focus-visible > svg { transform: translateX(2px); }
+.specialist-label { display: grid; gap: .18rem; }
+.specialist-label strong, .specialist-summary strong { font-size: .98rem; font-weight: 600; }
+.specialist-portrait {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.85rem;
+  aspect-ratio: 1;
+  border-radius: .86rem;
+  color: color-mix(in srgb, var(--bot-hue) var(--bot-tint), var(--ink));
+  background: color-mix(in srgb, var(--bot-hue) 12%, var(--surface));
+}
+.specialist-portrait svg { width: 72%; }
+.specialist-portrait[data-role=customer-360] { --bot-hue: #eb6528; }
+.specialist-portrait[data-role=rm] { --bot-hue: #168f80; }
+.specialist-portrait[data-role=ceo] { --bot-hue: #8352cf; }
+.specialist-portrait[data-role=cfo] { --bot-hue: #2f76d9; }
+.specialist-portrait[data-role=head-of-business] { --bot-hue: #c58b16; }
+.specialist-portrait[data-role=marketing] { --bot-hue: #db508e; }
+.specialist-portrait[data-role=credit] { --bot-hue: #4e9483; }
+.specialist-portrait[data-role=agency-banking] { --bot-hue: #5873b3; }
+.specialist-status, .specialist-notice { display: flex; align-items: center; gap: .48rem; }
+.specialist-status { grid-column: 1; padding-left: .25rem; }
+.specialist-notice { min-height: 7rem; justify-content: center; color: var(--muted); }
+.specialist-list .service-check { display: contents; }
+.specialist-list .service-check button { grid-column: 2; }
+.specialist-list .service-check [role=status] { grid-column: 1 / -1; }
+.specialist-list .service-check [role=status]:empty { display: none; }
+.specialist-list .service-check dl { margin: 0; }
+
+.specialist-summary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.1rem;
+  border-radius: 1rem;
+  background: var(--bot-base);
+  border: 1px solid var(--line);
+}
+.specialist-summary .specialist-portrait { width: 4rem; border-radius: 1.2rem; }
+.specialist-summary p { margin-top: .18rem; }
+.specialist-models { margin-block: .65rem; font-size: .9rem; }
+.specialist-models div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1fr) minmax(0, 2fr);
+  align-items: baseline;
+  gap: .8rem;
+  padding: .78rem .25rem;
+  border-bottom: 1px solid var(--line);
+}
+.specialist-models dt { color: var(--muted); }
+.specialist-models dd { text-align: end; font-weight: 500; font-variant-numeric: tabular-nums; }
+.specialist-profile footer { margin-top: 1.2rem; }
+.specialist-profile footer small { margin-inline-end: auto; }
+.specialist-profile footer button { min-height: 2.6rem; border-radius: 2rem; padding: .6rem 1rem; }
+:root[data-contrast=high] .specialist-portrait { color: var(--ink); background: var(--surface); }
+@media (max-width: 640px) {
+  .dialog-inner:has(.specialist-deck) > header:has(button:first-child) {
+    padding-inline-start: .48rem;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .dialog-inner:has(.specialist-deck) > header h2 { font-size: 1rem; }
+  .specialist-list, .specialist-profile { padding: .4rem .85rem .95rem; }
+  .specialist-grid { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+  .specialist-grid button { min-height: 3.6rem; padding: .55rem .65rem; }
+  .specialist-label { gap: .05rem; }
+  .specialist-portrait { width: 2.3rem; }
+  .specialist-summary { gap: .7rem; padding: .85rem; }
+  .specialist-summary .specialist-portrait { width: 3.15rem; }
+  .specialist-models div { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+  .specialist-models dd { text-align: start; }
+}

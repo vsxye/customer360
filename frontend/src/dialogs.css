@@ -1,0 +1,196 @@
+/* The title and dismiss action stay accessible while long content scrolls. */
+dialog.workspace-dialog {
+  --card-width: 33rem;
+  --card-height: min(40rem, 90dvh);
+  --card-pad: 1.3rem;
+  --card-fill: var(--panel);
+  width: min(var(--card-width), 94vw);
+  max-width: calc(100vw - 1.5rem);
+  max-height: var(--card-height);
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 1.4rem;
+  background: var(--surface);
+  box-shadow: 0 22px 72px #151a293b, 0 3px 9px #171b2b12;
+  pointer-events: auto;
+}
+dialog.workspace-dialog.large { --card-width: 49rem; width: min(var(--card-width), 94vw); }
+dialog.workspace-dialog:has(.decision-proof, .profile-shell) { --card-width: 54rem; }
+dialog.workspace-dialog:has(.catalog, .tool-panel, .specialist-deck, .settings-layout) {
+  --card-width: 42.5rem;
+  width: min(var(--card-width), 94vw);
+}
+:root[data-surface=glass] dialog.workspace-dialog {
+  --card-fill: var(--frost-panel);
+  background: linear-gradient(115deg, var(--glint), transparent 48%, var(--glaze)), var(--frost-deep);
+  border-color: var(--frost-border);
+  box-shadow: var(--frost-shadow), 0 24px 80px #14162142;
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
+}
+:root[data-contrast=high] dialog.workspace-dialog { background: var(--surface); border-color: var(--ink); }
+dialog.workspace-dialog[open] { animation: card-arrive .2s var(--ease-out); }
+dialog.workspace-dialog::backdrop { background: rgb(12 16 26 / .39); animation: shade-in .18s ease-out; }
+dialog.workspace-dialog[data-closing]::backdrop { animation: shade-in .125s ease-in reverse forwards; }
+dialog.workspace-dialog[data-closing] .dialog-inner { pointer-events: none; }
+@keyframes card-arrive {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes shade-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  dialog.workspace-dialog::backdrop { animation: none; }
+}
+:root[data-motion=reduced] dialog.workspace-dialog::backdrop { animation: none; }
+
+.workspace-dialog > .dialog-inner {
+  padding: 0;
+  gap: 0;
+  max-height: calc(var(--card-height) - 2px);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.workspace-dialog .dialog-inner > header {
+  padding: .95rem 1.2rem .5rem 1.5rem;
+}
+.workspace-dialog .dialog-inner > header button {
+  min-height: 2.15rem;
+  flex-shrink: 0;
+  border-radius: .75rem;
+}
+.workspace-dialog .dialog-inner > header button:last-child { min-width: 2.15rem; }
+.workspace-dialog .dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: .55rem var(--card-pad) 1.25rem;
+}
+.workspace-dialog .dialog-body:has(> .specialist-deck, > .settings-layout) {
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+  overflow: hidden;
+}
+.workspace-dialog .settings-layout {
+  height: min(27rem, calc(var(--card-height) - 4.4rem));
+}
+.workspace-dialog .settings-layout [role=tablist],
+.workspace-dialog .proof-about { background: var(--card-fill); }
+.workspace-dialog .dialog-inner:has(.settings-layout) > header { padding-bottom: .82rem; }
+.workspace-dialog .dialog-body > footer button,
+.workspace-dialog .dialog-body > form > footer button,
+.workspace-dialog .tool-output button {
+  padding: .58rem 1rem;
+  min-height: 2.45rem;
+  border-radius: 2rem;
+}
+.workspace-dialog .dialog-body > footer button:not(.primary,.danger),
+.workspace-dialog .dialog-body > form > footer button:not(.primary,.danger) {
+  border-color: var(--line-strong);
+}
+.workspace-dialog .dialog-body > form > input,
+.workspace-dialog .tool-panel > select,
+.workspace-dialog .dialog-body .search input { border-radius: .8rem; }
+.workspace-dialog .dialog-body input[type=date] { width: min(100%, 16rem); }
+.workspace-dialog .dialog-body:has(> .widget-options) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.workspace-dialog .widget-options { max-height: 25rem; padding: .25rem; margin: -.25rem; }
+.workspace-dialog .widget-options label { border-radius: .95rem; }
+.workspace-dialog .widget-options label:not(:has(input:checked)) { background: var(--card-fill); }
+
+/* A consistent grid for reporting shortcuts and verified linked accounts. */
+.workspace-dialog .catalog {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+.workspace-dialog .catalog button {
+  padding: .72rem .8rem;
+  gap: .7rem;
+  border-radius: .95rem;
+  background: var(--card-fill);
+  min-height: 3.85rem;
+  line-height: 1.3;
+}
+.workspace-dialog .catalog button:hover:not(:disabled),
+.workspace-dialog .catalog button:focus-visible {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+.workspace-dialog .catalog small { margin-top: .15rem; }
+.workspace-dialog .catalog > :only-child, .workspace-dialog .catalog > small { grid-column: 1 / -1; }
+
+@media (max-width: 640px) {
+  dialog.workspace-dialog { --card-pad: .9rem; --card-height: 91dvh; border-radius: 1.15rem; }
+  .workspace-dialog .dialog-inner > header { padding: .7rem .85rem .4rem 1rem; }
+  .workspace-dialog .dialog-inner > header h2 { font-size: 1.03rem; }
+  .workspace-dialog .dialog-body { padding-block: .4rem .95rem; gap: .8rem; }
+  .workspace-dialog .catalog { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
+  .workspace-dialog .catalog button { min-height: 3.5rem; padding: .6rem .7rem; }
+}
+
+.workspace-dialog .dialog-body:has(> .report-options) {
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  gap: .85rem;
+}
+.workspace-dialog .report-search input { padding-right: 6.5rem; background: var(--card-fill); }
+.workspace-dialog .report-search input:focus-visible { outline-color: var(--muted); outline-offset: 1px; }
+.workspace-dialog .report-search small {
+  position: absolute;
+  right: .85rem;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-dialog .report-options {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: 25rem;
+  scrollbar-width: thin;
+  margin: -.3rem;
+  padding: .3rem;
+}
+.workspace-dialog .report-options button { font-weight: 600; min-height: 4.15rem; }
+.workspace-dialog .report-options button small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.workspace-dialog .report-options button > svg:last-child {
+  color: var(--muted);
+  width: 1rem;
+  height: 1rem;
+  transition: transform .18s var(--ease-out);
+}
+.workspace-dialog .report-options button:hover > svg:last-child { transform: translate(2px, -2px); }
+.workspace-dialog .report-symbol {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: .76rem;
+  width: 2.3rem;
+  height: 2.3rem;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 9%, var(--surface));
+}
+.workspace-dialog .report-symbol svg:first-child { color: inherit; margin: 0; }
+.workspace-dialog .report-options button:nth-child(4n+1) .report-symbol { color: var(--accent); }
+.workspace-dialog .report-options button:nth-child(4n+2) .report-symbol { color: color-mix(in srgb, #168f80 60%, var(--ink)); }
+.workspace-dialog .report-options button:nth-child(4n+3) .report-symbol { color: color-mix(in srgb, #8352cf 60%, var(--ink)); }
+.workspace-dialog .report-options button:nth-child(4n) .report-symbol { color: color-mix(in srgb, #2f76d9 60%, var(--ink)); }
+@media (max-width: 640px) {
+  .workspace-dialog .report-options { max-height: 59dvh; }
+  .workspace-dialog .report-search input { font-size: 1rem; }
+}
+@media (max-width: 390px) {
+  .workspace-dialog .report-search input { padding-right: .6rem; }
+  .workspace-dialog .report-search small { width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+}

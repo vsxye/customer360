@@ -1,0 +1,252 @@
+{
+  "artifact_sha256": "6edc32f1a99b721a6594f4de12cc1b585a8164a83f570996b18eaa4049552761",
+  "boards": {
+    "agency-banking": {
+      "calibration_groups": 31,
+      "challenge_calibration_groups": 24,
+      "challenge_test": {
+        "abstained": 0,
+        "accuracy": 0.942857,
+        "correct": 66,
+        "examples": 70,
+        "mean_log_loss_answered": 0.082186,
+        "mrr": 0.971429
+      },
+      "challenge_test_groups": 65,
+      "distinct_normalized_pairs": 281,
+      "features": 578,
+      "probe_fit_groups": 122,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 18,
+        "examples": 18,
+        "mean_log_loss_answered": 0.008967,
+        "mrr": 1.0
+      },
+      "test_groups": 15,
+      "training_pairs": 112500
+    },
+    "ceo": {
+      "calibration_groups": 57,
+      "challenge_calibration_groups": 35,
+      "challenge_test": {
+        "abstained": 1,
+        "accuracy": 0.953333,
+        "correct": 143,
+        "examples": 150,
+        "mean_log_loss_answered": 0.127153,
+        "mrr": 0.973333
+      },
+      "challenge_test_groups": 147,
+      "distinct_normalized_pairs": 615,
+      "features": 1208,
+      "probe_fit_groups": 265,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 68,
+        "examples": 68,
+        "mean_log_loss_answered": 0.011655,
+        "mrr": 1.0
+      },
+      "test_groups": 64,
+      "training_pairs": 120000
+    },
+    "cfo": {
+      "calibration_groups": 39,
+      "challenge_calibration_groups": 20,
+      "challenge_test": {
+        "abstained": 2,
+        "accuracy": 0.950617,
+        "correct": 77,
+        "examples": 81,
+        "mean_log_loss_answered": 0.069104,
+        "mrr": 0.962963
+      },
+      "challenge_test_groups": 80,
+      "distinct_normalized_pairs": 369,
+      "features": 919,
+      "probe_fit_groups": 171,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 33,
+        "examples": 33,
+        "mean_log_loss_answered": 0.018398,
+        "mrr": 1.0
+      },
+      "test_groups": 31,
+      "training_pairs": 115000
+    },
+    "credit": {
+      "calibration_groups": 41,
+      "challenge_calibration_groups": 32,
+      "challenge_test": {
+        "abstained": 2,
+        "accuracy": 0.793651,
+        "correct": 100,
+        "examples": 126,
+        "mean_log_loss_answered": 0.666328,
+        "mrr": 0.869709
+      },
+      "challenge_test_groups": 125,
+      "distinct_normalized_pairs": 469,
+      "features": 1005,
+      "probe_fit_groups": 195,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 47,
+        "examples": 47,
+        "mean_log_loss_answered": 0.006671,
+        "mrr": 1.0
+      },
+      "test_groups": 44,
+      "training_pairs": 115000
+    },
+    "customer-360": {
+      "calibration_groups": 102,
+      "challenge_calibration_groups": 146,
+      "challenge_test": {
+        "abstained": 16,
+        "accuracy": 0.7775,
+        "correct": 311,
+        "examples": 400,
+        "mean_log_loss_answered": 0.669859,
+        "mrr": 0.847592
+      },
+      "challenge_test_groups": 392,
+      "distinct_normalized_pairs": 1508,
+      "features": 2722,
+      "probe_fit_groups": 669,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 140,
+        "examples": 140,
+        "mean_log_loss_answered": 0.060759,
+        "mrr": 1.0
+      },
+      "test_groups": 135,
+      "training_pairs": 142500
+    },
+    "head-of-business": {
+      "calibration_groups": 29,
+      "challenge_calibration_groups": 23,
+      "challenge_test": {
+        "abstained": 1,
+        "accuracy": 0.981481,
+        "correct": 53,
+        "examples": 54,
+        "mean_log_loss_answered": 0.028543,
+        "mrr": 0.981481
+      },
+      "challenge_test_groups": 53,
+      "distinct_normalized_pairs": 312,
+      "features": 717,
+      "probe_fit_groups": 145,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 31,
+        "examples": 31,
+        "mean_log_loss_answered": 0.002126,
+        "mrr": 1.0
+      },
+      "test_groups": 29,
+      "training_pairs": 112500
+    },
+    "marketing": {
+      "calibration_groups": 45,
+      "challenge_calibration_groups": 38,
+      "challenge_test": {
+        "abstained": 3,
+        "accuracy": 0.865079,
+        "correct": 109,
+        "examples": 126,
+        "mean_log_loss_answered": 0.391877,
+        "mrr": 0.914947
+      },
+      "challenge_test_groups": 126,
+      "distinct_normalized_pairs": 530,
+      "features": 980,
+      "probe_fit_groups": 221,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 52,
+        "examples": 52,
+        "mean_log_loss_answered": 0.013585,
+        "mrr": 1.0
+      },
+      "test_groups": 45,
+      "training_pairs": 120000
+    },
+    "rm": {
+      "calibration_groups": 45,
+      "challenge_calibration_groups": 43,
+      "challenge_test": {
+        "abstained": 0,
+        "accuracy": 0.886525,
+        "correct": 125,
+        "examples": 141,
+        "mean_log_loss_answered": 0.390299,
+        "mrr": 0.931087
+      },
+      "challenge_test_groups": 136,
+      "distinct_normalized_pairs": 560,
+      "features": 1144,
+      "probe_fit_groups": 248,
+      "probe_test": {
+        "abstained": 0,
+        "accuracy": 1.0,
+        "correct": 49,
+        "examples": 49,
+        "mean_log_loss_answered": 0.009285,
+        "mrr": 1.0
+      },
+      "test_groups": 44,
+      "training_pairs": 120000
+    }
+  },
+  "challenge_test": {
+    "abstained": 25,
+    "accuracy": 0.857143,
+    "correct": 984,
+    "examples": 1148,
+    "mean_log_loss_answered": 0.422756,
+    "mrr": 0.906086
+  },
+  "checksum": "a50bcd23ffe82d3114b30b76489b122d2046acd7743d18f54370104bca1ff961",
+  "environment": {
+    "numpy": "2.3.5",
+    "python": "3.12.16",
+    "scipy": "1.17.0",
+    "sklearn": "1.8.0"
+  },
+  "probe": "Fit probes only on report-phrases. Fixed hash of sorted distinct normalized core terms assigned 70/15/15 fit, temperature, test. Separate banking-v3 challenge excludes those signatures and assigns 25/75 temperature, test. Unique normalized labeled phrases scored once. Related templates and typos can share terms. No real-user or end-to-end accuracy inferred.",
+  "probe_test": {
+    "abstained": 0,
+    "accuracy": 1.0,
+    "correct": 438,
+    "examples": 438,
+    "mean_log_loss_answered": 0.026503,
+    "mrr": 1.0
+  },
+  "score": "Within-desk softmax rank score times square root of word coverage. Log loss measures logits before coverage discount. No known words counts as abstention and miss.",
+  "source_rows": 955000,
+  "sources": {
+    "banking-v3.jsonl.gz": {
+      "rows": 115000,
+      "sha256": "0bc33373ba26354e854a2937bb00a89e1f3bcd4f56f1481bd1b86ee7d1da72ff"
+    },
+    "report-phrases.jsonl.gz": {
+      "rows": 840000,
+      "sha256": "d8a7488afadbf072d57555204faeaf7f8d349cfafdf8232aaab7f7161fe9c2ed"
+    }
+  },
+  "temperature": 1.000006,
+  "training": "Eight multinomial logistic regressions. L2-normalized binary word, bigram and character trigram features. Repeated synthetic frames collapsed with frequency weights. Full refit after evaluation.",
+  "training_pairs": 957500
+}

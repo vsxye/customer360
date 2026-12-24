@@ -6,10 +6,11 @@ from sqlalchemy import engine_from_config, pool
 
 from alembic import context
 from app.config import settings
+from app.db import staff_models  # noqa: F401  (register staff tables)
 from app.db.models import Base
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.postgres_url)
+config.set_main_option("sqlalchemy.url", settings.postgres_url.replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

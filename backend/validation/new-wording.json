@@ -1,0 +1,472 @@
+[
+  {
+    "id": "agb-branch-deposits",
+    "desk": "agency-banking",
+    "prompt": "Which branches hold the most deposits across CASA and fixed deposits?"
+  },
+  {
+    "id": "agb-inflow-by-account-currency",
+    "desk": "agency-banking",
+    "prompt": "Can I see MTD inflows in kwacha split by branch and account currency?"
+  },
+  {
+    "id": "agb-top-inflow",
+    "desk": "agency-banking",
+    "prompt": "Which 10 branches brought in the most customer deposits so far this month?"
+  },
+  {
+    "id": "c360-accounts",
+    "desk": "customer-360",
+    "prompt": "What does this customer have in each bank account in original currency and MWK?"
+  },
+  {
+    "id": "c360-credit-history",
+    "desk": "customer-360",
+    "prompt": "Did we record any missed instalments on this customer's loans during the period?"
+  },
+  {
+    "id": "c360-credit-utilisation",
+    "desk": "customer-360",
+    "prompt": "What percentage of their approved facility have they used?"
+  },
+  {
+    "id": "c360-cross-border",
+    "desk": "customer-360",
+    "prompt": "Can you pull up this customer's international transfers?"
+  },
+  {
+    "id": "c360-delinquency",
+    "desk": "customer-360",
+    "prompt": "Which of their loans are past due and by how many days?"
+  },
+  {
+    "id": "c360-digital-channels",
+    "desk": "customer-360",
+    "prompt": "How many transactions did they make through each channel each month?"
+  },
+  {
+    "id": "c360-last-30",
+    "desk": "customer-360",
+    "prompt": "How much went in and out each day for the last 30 days?"
+  },
+  {
+    "id": "c360-loan-position",
+    "desk": "customer-360",
+    "prompt": "Can you break down what they owe on each loan into principal, interest and arrears?"
+  },
+  {
+    "id": "c360-loan-repayment",
+    "desk": "customer-360",
+    "prompt": "How much did they repay each month in each loan currency?"
+  },
+  {
+    "id": "c360-month-end",
+    "desk": "customer-360",
+    "prompt": "What did each account close at every month?"
+  },
+  {
+    "id": "c360-net-position",
+    "desk": "customer-360",
+    "prompt": "How do their total deposits compare with outstanding MWK borrowing?"
+  },
+  {
+    "id": "c360-products",
+    "desk": "customer-360",
+    "prompt": "Which deposit and lending products does this client have with us?"
+  },
+  {
+    "id": "c360-profile",
+    "desk": "customer-360",
+    "prompt": "What contact details and KYC information do we have on file?"
+  },
+  {
+    "id": "c360-revenue",
+    "desk": "customer-360",
+    "prompt": "How much have we earned in fees and commissions from this customer?"
+  },
+  {
+    "id": "c360-txn-volume",
+    "desk": "customer-360",
+    "prompt": "Can I see money coming in versus going out by month?"
+  },
+  {
+    "id": "ceo-bottom-branches",
+    "desk": "ceo",
+    "prompt": "Which five branches earned the least in fees and commissions?"
+  },
+  {
+    "id": "ceo-cost-income",
+    "desk": "ceo",
+    "prompt": "What percentage of each branch's income goes towards expenses?"
+  },
+  {
+    "id": "ceo-large-exposure",
+    "desk": "ceo",
+    "prompt": "What are our five biggest CIB borrower exposures in each currency?"
+  },
+  {
+    "id": "ceo-large-exposure",
+    "desk": "credit",
+    "prompt": "Can I get the top five CIB borrowers by amount outstanding for each currency?"
+  },
+  {
+    "id": "ceo-npl-segment",
+    "desk": "ceo",
+    "prompt": "What's the NPL percentage for each customer segment, split by currency?"
+  },
+  {
+    "id": "ceo-top-branches",
+    "desk": "ceo",
+    "prompt": "Which five branches brought in the most fee and commission income?"
+  },
+  {
+    "id": "ceo-yoy-pnl",
+    "desk": "ceo",
+    "prompt": "How does our P&L compare with the same time last year?"
+  },
+  {
+    "id": "cfo-branch-profit",
+    "desk": "cfo",
+    "prompt": "How much profit or loss did each branch make in MWK?"
+  },
+  {
+    "id": "cfo-gl-summary",
+    "desk": "cfo",
+    "prompt": "Can you show the balances by GL category along with our NIM?"
+  },
+  {
+    "id": "cfo-income-mix",
+    "desk": "cfo",
+    "prompt": "How much of our income comes from interest, investments and non-funded sources?"
+  },
+  {
+    "id": "cfo-mtd-pnl",
+    "desk": "cfo",
+    "prompt": "How has P&L moved day to day so far this month?"
+  },
+  {
+    "id": "crd-arrears-branch",
+    "desk": "credit",
+    "prompt": "Can I see overdue principal, interest and penalties per branch by currency?"
+  },
+  {
+    "id": "crd-loans-branch",
+    "desk": "credit",
+    "prompt": "How much has each branch booked in new loans YTD by currency?"
+  },
+  {
+    "id": "crd-npl-branch",
+    "desk": "credit",
+    "prompt": "What share of each branch's disbursements is over 90 days past due by currency?"
+  },
+  {
+    "id": "hob-active-loans",
+    "desk": "head-of-business",
+    "prompt": "How much did we collect in each currency on loans that are still active?"
+  },
+  {
+    "id": "hob-deposit-trend",
+    "desk": "head-of-business",
+    "prompt": "How do HNI CASA balances compare with the same point in the last two years?"
+  },
+  {
+    "id": "hob-revenue-kpis",
+    "desk": "head-of-business",
+    "prompt": "What's our net interest on CASA for each segment?"
+  },
+  {
+    "id": "mkt-customer-growth",
+    "desk": "marketing",
+    "prompt": "How many new retail CIFs did we open each month this year?"
+  },
+  {
+    "id": "mkt-deposit-growth",
+    "desk": "marketing",
+    "prompt": "How much have retail deposit balances changed month on month?"
+  },
+  {
+    "id": "mkt-deposit-mix",
+    "desk": "marketing",
+    "prompt": "What share of retail deposits sits in current, savings and fixed accounts?"
+  },
+  {
+    "id": "mkt-dormant-accounts",
+    "desk": "marketing",
+    "prompt": "Can I get a list of dormant deposit accounts with each account's balance?"
+  },
+  {
+    "id": "mkt-dormant-by-branch",
+    "desk": "marketing",
+    "prompt": "How many dormant CASA accounts does each branch have?"
+  },
+  {
+    "id": "mkt-retail-status",
+    "desk": "marketing",
+    "prompt": "How do our open retail accounts split across active, dormant, frozen and inactive?"
+  },
+  {
+    "id": "rm-account-stats",
+    "desk": "rm",
+    "prompt": "How many accounts in my book are in each status?"
+  },
+  {
+    "id": "rm-all-performance",
+    "desk": "rm",
+    "prompt": "How do all our RMs compare on customer numbers, deposits and loans?"
+  },
+  {
+    "id": "rm-best-by-branch",
+    "desk": "rm",
+    "prompt": "Which RM has the biggest deposit book in each branch?"
+  },
+  {
+    "id": "rm-deposit-trend",
+    "desk": "rm",
+    "prompt": "How have my customers' total deposits changed from month to month?"
+  },
+  {
+    "id": "rm-loan-repayment",
+    "desk": "rm",
+    "prompt": "How much came in as loan repayments on my book in kwacha?"
+  },
+  {
+    "id": "rm-loan-trend",
+    "desk": "rm",
+    "prompt": "How has outstanding principal on my HNI loans changed monthly by currency?"
+  },
+  {
+    "id": "agb-branch-deposits",
+    "desk": "agency-banking",
+    "prompt": "Could you rank the branches by the combined local currency balance of their current, savings and term deposits?"
+  },
+  {
+    "id": "agb-inflow-by-account-currency",
+    "desk": "agency-banking",
+    "prompt": "How much has each branch processed in incoming credits so far this month, in kwacha, split by the currency of the receiving account?"
+  },
+  {
+    "id": "agb-top-inflow",
+    "desk": "agency-banking",
+    "prompt": "Which ten branches have handled the most money coming into customer accounts this month in local currency terms?"
+  },
+  {
+    "id": "c360-accounts",
+    "desk": "customer-360",
+    "prompt": "Could I see what this client holds in each deposit account, both in the account currency and in kwacha?"
+  },
+  {
+    "id": "c360-credit-history",
+    "desk": "customer-360",
+    "prompt": "What do our past records show about this borrower's missed instalments, days overdue and outstanding amounts over the review period?"
+  },
+  {
+    "id": "c360-credit-utilisation",
+    "desk": "customer-360",
+    "prompt": "How much of this customer's facility limit have they drawn, in both amount and percentage terms?"
+  },
+  {
+    "id": "c360-cross-border",
+    "desk": "customer-360",
+    "prompt": "Please pull up this client's international money transfers for the review."
+  },
+  {
+    "id": "c360-delinquency",
+    "desk": "customer-360",
+    "prompt": "Which of this customer's loans were past due on the reporting date, even by a single day?"
+  },
+  {
+    "id": "c360-digital-channels",
+    "desk": "customer-360",
+    "prompt": "For each month, how many transactions did the customer make through each channel and how much did they transfer?"
+  },
+  {
+    "id": "c360-last-30",
+    "desk": "customer-360",
+    "prompt": "Can I see the amounts credited and debited in kwacha each day for the 30 days up to the review date?"
+  },
+  {
+    "id": "c360-loan-position",
+    "desk": "customer-360",
+    "prompt": "Please break down what this client owes on each loan into principal, interest and amounts in arrears."
+  },
+  {
+    "id": "c360-loan-repayment",
+    "desk": "customer-360",
+    "prompt": "How much was posted in repayments on this customer's loans each month, broken down by loan currency?"
+  },
+  {
+    "id": "c360-month-end",
+    "desk": "customer-360",
+    "prompt": "What was the last available closing balance for each of this customer's accounts in each month?"
+  },
+  {
+    "id": "c360-net-position",
+    "desk": "customer-360",
+    "prompt": "How does the customer's total deposit balance in kwacha compare with what they still owe on active kwacha loans?"
+  },
+  {
+    "id": "c360-products",
+    "desk": "customer-360",
+    "prompt": "Could you give me a breakdown of both the deposit accounts and the borrowing facilities this customer holds with us?"
+  },
+  {
+    "id": "c360-profile",
+    "desk": "customer-360",
+    "prompt": "I'd like to check the customer's contact details, KYC information and credit rating before the review."
+  },
+  {
+    "id": "c360-revenue",
+    "desk": "customer-360",
+    "prompt": "Could you show the interest booked and accrued on this client's current and savings accounts alongside the fees and commissions posted?"
+  },
+  {
+    "id": "c360-txn-volume",
+    "desk": "customer-360",
+    "prompt": "How much money came into this customer's accounts and how much went out each month?"
+  },
+  {
+    "id": "ceo-bottom-branches",
+    "desk": "ceo",
+    "prompt": "Which five branches recorded the smallest balances for fee and commission income?"
+  },
+  {
+    "id": "ceo-cost-income",
+    "desk": "ceo",
+    "prompt": "What percentage of each branch's income went towards its expenses?"
+  },
+  {
+    "id": "ceo-large-exposure",
+    "desk": "ceo",
+    "prompt": "For the executive review, please show the five biggest CIB borrower exposures in each currency using masked identifiers."
+  },
+  {
+    "id": "ceo-large-exposure",
+    "desk": "credit",
+    "prompt": "Within each currency, which five CIB borrowers account for our largest individual credit exposures, with borrower IDs masked?"
+  },
+  {
+    "id": "ceo-npl-segment",
+    "desk": "ceo",
+    "prompt": "For each customer segment and currency, what share of the amount disbursed relates to loans more than 90 days past due?"
+  },
+  {
+    "id": "ceo-top-branches",
+    "desk": "ceo",
+    "prompt": "Which five branches lead the bank on the balance of fees and commissions?"
+  },
+  {
+    "id": "ceo-yoy-pnl",
+    "desk": "ceo",
+    "prompt": "How do our P&L figures in local currency compare with the same date last year across the different income and expense categories?"
+  },
+  {
+    "id": "cfo-branch-profit",
+    "desk": "cfo",
+    "prompt": "Please show the income, expenses and resulting profit or loss for each branch from its kwacha ledger accounts."
+  },
+  {
+    "id": "cfo-gl-summary",
+    "desk": "cfo",
+    "prompt": "Can I see the general ledger balances by reporting category together with the net interest margin for the review date?"
+  },
+  {
+    "id": "cfo-income-mix",
+    "desk": "cfo",
+    "prompt": "How is our income split across interest income, investment income and non-funded sources?"
+  },
+  {
+    "id": "cfo-mtd-pnl",
+    "desk": "cfo",
+    "prompt": "Could you show each reporting day's P&L movements so far this month and the change from the preceding reporting day?"
+  },
+  {
+    "id": "crd-arrears-branch",
+    "desk": "credit",
+    "prompt": "How much overdue principal, interest, penalties and other arrears does each branch have in each loan currency?"
+  },
+  {
+    "id": "crd-loans-branch",
+    "desk": "credit",
+    "prompt": "Please break down the loans booked since the start of the reporting year by originating branch and currency."
+  },
+  {
+    "id": "crd-npl-branch",
+    "desk": "credit",
+    "prompt": "At each branch, what proportion of disbursements is tied to loans over 90 days overdue in each currency?"
+  },
+  {
+    "id": "hob-active-loans",
+    "desk": "head-of-business",
+    "prompt": "How much did we collect during the review period on loans still active at the reporting date, split by loan currency?"
+  },
+  {
+    "id": "hob-deposit-trend",
+    "desk": "head-of-business",
+    "prompt": "How do high-net-worth clients' current and savings balances compare with the same date in each of the past two years?"
+  },
+  {
+    "id": "hob-revenue-kpis",
+    "desk": "head-of-business",
+    "prompt": "Could you show net interest by business segment along with the booked and accrued interest on current and savings accounts?"
+  },
+  {
+    "id": "mkt-customer-growth",
+    "desk": "marketing",
+    "prompt": "How many distinct retail customers did we register in each month of the reporting year?"
+  },
+  {
+    "id": "mkt-deposit-growth",
+    "desk": "marketing",
+    "prompt": "Can I see the retail deposit balances at each monthly close and how much they changed from the previous reading?"
+  },
+  {
+    "id": "mkt-deposit-mix",
+    "desk": "marketing",
+    "prompt": "How much of the retail deposit book sits in current accounts, savings accounts and term deposits, by value and percentage?"
+  },
+  {
+    "id": "mkt-dormant-accounts",
+    "desk": "marketing",
+    "prompt": "Please list the open, unfrozen deposit accounts marked as dormant, with masked numbers, booking branches and balances in both account and local currency."
+  },
+  {
+    "id": "mkt-dormant-by-branch",
+    "desk": "marketing",
+    "prompt": "How many distinct open current and savings accounts are classified as dormant at each branch once frozen accounts are excluded?"
+  },
+  {
+    "id": "mkt-retail-status",
+    "desk": "marketing",
+    "prompt": "How many open retail current and savings accounts fall into each of the active, dormant, frozen and inactive categories?"
+  },
+  {
+    "id": "rm-account-stats",
+    "desk": "rm",
+    "prompt": "Could you break down the number of accounts in this relationship manager's book by account status?"
+  },
+  {
+    "id": "rm-all-performance",
+    "desk": "rm",
+    "prompt": "How do relationship managers across the bank compare on customer numbers, deposit balances, outstanding kwacha lending and loans more than 90 days overdue?"
+  },
+  {
+    "id": "rm-best-by-branch",
+    "desk": "rm",
+    "prompt": "Which relationship managers hold the largest deposit balance in local currency at each branch, including any ties?"
+  },
+  {
+    "id": "rm-deposit-trend",
+    "desk": "rm",
+    "prompt": "What were the closing balances each month for current, savings and fixed deposits in this manager's portfolio?"
+  },
+  {
+    "id": "rm-loan-repayment",
+    "desk": "rm",
+    "prompt": "For this relationship manager's repayment review, please show the credits posted to loan accounts in local currency."
+  },
+  {
+    "id": "rm-loan-trend",
+    "desk": "rm",
+    "prompt": "How much principal was outstanding each month on this manager's loans to high-net-worth clients, broken down by currency?"
+  }
+]

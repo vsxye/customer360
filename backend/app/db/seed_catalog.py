@@ -20,7 +20,10 @@ def seed(*, force: bool = False) -> None:
         with SessionLocal() as db:
             existing = set(db.scalars(select(QueryCatalogEmbedding.widget_id)))
         if KEYWORD_CATALOG.keys() <= existing:
-            print(f"Catalog already seeded ({expected} approved rows). Pass --force to refresh the embeddings.", flush=True)
+            print(
+                f"Catalog already seeded ({expected} approved rows). Pass --force to refresh the embeddings.",
+                flush=True,
+            )
             return
 
     owners = {}
@@ -30,26 +33,47 @@ def seed(*, force: bool = False) -> None:
     rows = []
     catalog = metric_catalog()
     for widget_id, keywords in KEYWORD_CATALOG.items():
-        title = catalog[widget_id]['title']
-        rows.append({
-            "widget_id": widget_id, "dashboard_id": owners[widget_id], "title": title,
-            "description": f"{title}. {catalog[widget_id].get('description') or ''} Related terms: {', '.join(keywords)}.",
-            "sql_template": f"APPROVED_REGISTRY:{widget_id}",
-        })
-    print(f"Embedding {len(rows)} catalog rows with Ollama BGE-M3 (first load may take 20-40s)...", flush=True)
-    vectors = embed_batch_with_bge([row["description"] for row in rows])
+        title = catalog[widget_id]["title"]
+        rows.append(
+            {
+                "widget_id": widget_id,
+                "dashboard_id": owners[widget_id],
+                "title": title,
+                "description": f"{title}. {catalog[widget_id].get('description') or ''} Related terms: {', '.join(keywords)}.",
+                "sql_template": f"APPROVED_REGISTRY:{widget_id}",
+            }
+        )
+    # Keep CPU-only installs within a per-request timeout as vocabulary grows.
+    # Publish a single transaction only after every batch passes validation.
+    print(f"Embedding {len(rows)} catalog rows with Ollama BGE-M3...", flush=True)
+    vectors = []
+    for index in range(0, len(rows), 8):
+        batch = [row["description"] for row in rows[index : index + 8]]
+        vectors.extend(embed_batch_with_bge(batch, timeout=180.0))
+        print(f"Embedded {len(vectors)} of {len(rows)} reports.", flush=True)
     for row, vector in zip(rows, vectors, strict=True):
         row["embedding"] = vector
     with SessionLocal.begin() as db:
         statement = insert(QueryCatalogEmbedding).values(rows)
-        db.execute(statement.on_conflict_do_update(
-            index_elements=[QueryCatalogEmbedding.widget_id],
-            set_={
-                field: getattr(statement.excluded, field)
-                for field in ("dashboard_id", "title", "description", "sql_template", "embedding")
-            },
-        ))
-    print(f"Upserted {len(rows)} catalog rows with {len(vectors[0])}-dimensional BGE embeddings.", flush=True)
+        db.execute(
+            statement.on_conflict_do_update(
+                index_elements=[QueryCatalogEmbedding.widget_id],
+                set_={
+                    field: getattr(statement.excluded, field)
+                    for field in (
+                        "dashboard_id",
+                        "title",
+                        "description",
+                        "sql_template",
+                        "embedding",
+                    )
+                },
+            )
+        )
+    print(
+        f"Upserted {len(rows)} catalog rows with {len(vectors[0])}-dimensional BGE embeddings.",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

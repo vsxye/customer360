@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-banking}
       POSTGRES_DB: ${POSTGRES_DB:-banking_ai}
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -22,32 +22,14 @@ services:
     restart: unless-stopped
     container_name: banking-redis
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
 
-  keycloak:
-    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.4}
-    restart: unless-stopped
-    container_name: banking-keycloak
-    command: ["start-dev", "--import-realm"]
-    env_file:
-      - path: ./keycloak/.env.local
-        required: false
-    environment:
-      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8082}
-      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true'
-      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
-    volumes:
-      - keycloak_data:/opt/keycloak/data
-      - ./keycloak/banking-realm.json:/opt/keycloak/data/import/banking-realm.json:ro
-    ports:
-      - "127.0.0.1:8082:8080"
-
+  # Legacy Keycloak storage remains untouched during staff migration.
   backend:
     restart: unless-stopped
     build:
@@ -64,14 +46,19 @@ services:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-banking}:${POSTGRES_PASSWORD:-banking}@postgres:5432/${POSTGRES_DB:-banking_ai}
       REDIS_URL: redis://redis:6379/0
       REPORTING_BACKEND: ${REPORTING_BACKEND:-postgres}
+      AUTH_ENABLED: "true"
+      DEMO_ENABLED: "false"
+      DEMO_ONLY: "false"
+      AGENT_LLM_ENABLED: ${AGENT_LLM_ENABLED:-false}
       HOST: 0.0.0.0
       PORT: "8000"
       LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
       LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-qwen2.5:3b}
       EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-http://host.docker.internal:11434/api/embed}
-      KEYCLOAK_SERVER_METADATA_URL: ${KEYCLOAK_SERVER_METADATA_URL:-http://keycloak:8080/realms/banking/.well-known/openid-configuration}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
-      - "127.0.0.1:8002:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8002}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/auth/me', timeout=2)"]
       interval: 3s
@@ -95,10 +82,12 @@ services:
         condition: service_healthy
 
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.25
     restart: unless-stopped
     container_name: banking-ollama-qwen
     profiles: ["ai"]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
@@ -109,7 +98,6 @@ services:
 
 volumes:
   pgdata:
-  keycloak_data:
   ollama_data:
 
 

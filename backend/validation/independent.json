@@ -1,0 +1,472 @@
+[
+  {
+    "desk": "customer-360",
+    "id": "c360-accounts",
+    "prompt": "whats the balance on each of their accounts"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-accounts",
+    "prompt": "Could you list this client's accounts with the amount held in each?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-month-end",
+    "prompt": "closing deposit balnces for each month pls"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-month-end",
+    "prompt": "How much did they have on deposit at the end of each month?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-loan-position",
+    "prompt": "how much do they still owe on their loans"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-loan-position",
+    "prompt": "Please pull up the current outstanding amounts on this client's borrowings."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-loan-repayment",
+    "prompt": "what did they pay back on their loans each month"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-loan-repayment",
+    "prompt": "I'd like the monthly breakdown of posted repayments by loan currency."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-revenue",
+    "prompt": "how much revenue do we get from this client?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-revenue",
+    "prompt": "Pull their interest, fees and commissions for the relationship review."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-products",
+    "prompt": "which of our products does this client have"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-products",
+    "prompt": "Can I see the mix of deposit and lending products they've taken up?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-last-30",
+    "prompt": "money in vs out past 30 days"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-last-30",
+    "prompt": "What came into their accounts and what went out over the last thirty days?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-txn-volume",
+    "prompt": "monthly credits and debits for this client please"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-txn-volume",
+    "prompt": "How do their incoming and outgoing funds compare month by month?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-digital-channels",
+    "prompt": "how are they transacting? show the channel split"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-digital-channels",
+    "prompt": "Break down this customer's transactions by the channels they use."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-profile",
+    "prompt": "pull up the client's basic details"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-profile",
+    "prompt": "What information do we have on file about this customer?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-net-position",
+    "prompt": "their assets less what they owe us pls"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-net-position",
+    "prompt": "Where does this client stand after deducting liabilities from assets?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-delinquency",
+    "prompt": "are they behind on any loan payments?"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-delinquency",
+    "prompt": "Show me how overdue this customer's loans are."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-credit-history",
+    "prompt": "can i see the old loan snapshots for this borrower"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-credit-history",
+    "prompt": "Pull the client's borrowing history with us, including past outstanding balances and missed instalments."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-cross-border",
+    "prompt": "any overseas transfers for this customer"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-cross-border",
+    "prompt": "Show international payments sent or received by this client."
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-credit-utilisation",
+    "prompt": "how much of their credit limit is used up"
+  },
+  {
+    "desk": "customer-360",
+    "id": "c360-credit-utilisation",
+    "prompt": "What proportion of the customer's approved credit have they drawn?"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-yoy-pnl",
+    "prompt": "how's our p&l looking against last year"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-yoy-pnl",
+    "prompt": "Compare the income statement with the same point a year ago."
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-cost-income",
+    "prompt": "branch expenses as a % of income please"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-cost-income",
+    "prompt": "How much does each branch spend for every kwacha it earns?"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-top-branches",
+    "prompt": "which 5 branches brought in the most fees and commissions"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-top-branches",
+    "prompt": "Show the five strongest branches for fee and commission income."
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-bottom-branches",
+    "prompt": "who's at the bottom on fees and commissions by branch?"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-bottom-branches",
+    "prompt": "I need the five branches earning the least in fees and commissions."
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-npl-segment",
+    "prompt": "split the npl rate by customer segment"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-npl-segment",
+    "prompt": "For each segment, what share of disbursements is on loans more than 90 days past due?"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-large-exposure",
+    "prompt": "biggest CIB borrowers in each currency pls"
+  },
+  {
+    "desk": "ceo",
+    "id": "ceo-large-exposure",
+    "prompt": "Which corporate clients account for our largest individual lending exposures?"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-mtd-pnl",
+    "prompt": "daily p and l changes so far this month"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-mtd-pnl",
+    "prompt": "How has the income statement moved from one reporting day to the next this month?"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-income-mix",
+    "prompt": "where's our income coming from? break it down"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-income-mix",
+    "prompt": "Show the split between interest, investment and non-funded income."
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-branch-profit",
+    "prompt": "what did each branch make after expenses"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-branch-profit",
+    "prompt": "Can I see the net result alongside income and costs for every branch?"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-gl-summary",
+    "prompt": "gl balances by category and nim pls"
+  },
+  {
+    "desk": "cfo",
+    "id": "cfo-gl-summary",
+    "prompt": "Please pull the general ledger overview with the net interest margin."
+  },
+  {
+    "desk": "rm",
+    "id": "rm-all-performance",
+    "prompt": "how do all the RMs compare across the bank"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-all-performance",
+    "prompt": "I need a bankwide overview of each relationship manager's customers, deposits and loans."
+  },
+  {
+    "desk": "rm",
+    "id": "rm-best-by-branch",
+    "prompt": "who leads on deposits at each branch?"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-best-by-branch",
+    "prompt": "Show the relationship managers with the highest deposit balances in their respective branches."
+  },
+  {
+    "desk": "rm",
+    "id": "rm-account-stats",
+    "prompt": "how many accounts do i have in each status"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-account-stats",
+    "prompt": "Could I get a count of the accounts in my portfolio broken down by status?"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-deposit-trend",
+    "prompt": "how have my clients' deposits changed month to month"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-deposit-trend",
+    "prompt": "Show monthly closing balances for the CASA and term deposits I manage."
+  },
+  {
+    "desk": "rm",
+    "id": "rm-loan-trend",
+    "prompt": "monthly HNI loan outstandings for my book"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-loan-trend",
+    "prompt": "How has the principal owed by my high net worth borrowers changed over time?"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-loan-repayment",
+    "prompt": "loan paymnts coming in on my portfolio pls"
+  },
+  {
+    "desk": "rm",
+    "id": "rm-loan-repayment",
+    "prompt": "Show how much my clients have been paying back on their loans over time."
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis",
+    "prompt": "can i get revenue and net interest by segment"
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis",
+    "prompt": "Break out booked and accrued CASA interest across our business segments."
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-deposit-trend",
+    "prompt": "how do HNI deposits compare with the past two years"
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-deposit-trend",
+    "prompt": "Show me how our high net worth clients' CASA balances have changed year on year."
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-active-loans",
+    "prompt": "what have we collected on loans that are still active"
+  },
+  {
+    "desk": "head-of-business",
+    "id": "hob-active-loans",
+    "prompt": "Split actual payments received on the active loan book by currency."
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-customer-growth",
+    "prompt": "new retail customers added each month?"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-customer-growth",
+    "prompt": "Show monthly retail client sign-ups for the reporting year."
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-deposit-mix",
+    "prompt": "what share of retail deposits is in each product"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-deposit-mix",
+    "prompt": "Break down retail balances across savings, current and term accounts, with percentages."
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-retail-status",
+    "prompt": "how many retail accounts are active, dormant, frozen or inactive"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-retail-status",
+    "prompt": "Can you split our open retail CASA accounts by status?"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-deposit-growth",
+    "prompt": "are retail deposits up or down month to month"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-deposit-growth",
+    "prompt": "Please show the change in retail deposit balances between monthly closes."
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-dormant-by-branch",
+    "prompt": "count of dormnt accounts per branch please"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-dormant-by-branch",
+    "prompt": "How many open CASA accounts are marked dormant at each branch?"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-dormant-accounts",
+    "prompt": "list the individual dormant accounts with balances"
+  },
+  {
+    "desk": "marketing",
+    "id": "mkt-dormant-accounts",
+    "prompt": "I need the account details for dormant deposits, including the masked numbers."
+  },
+  {
+    "desk": "credit",
+    "id": "crd-npl-branch",
+    "prompt": "whats the non performing loan percentage at each branch"
+  },
+  {
+    "desk": "credit",
+    "id": "crd-npl-branch",
+    "prompt": "Break down the share of disbursements more than 90 days past due by branch and currency."
+  },
+  {
+    "desk": "credit",
+    "id": "crd-arrears-branch",
+    "prompt": "how much is overdue in principal and interest at each branch"
+  },
+  {
+    "desk": "credit",
+    "id": "crd-arrears-branch",
+    "prompt": "Please split arrears into principal, interest, penalties and other amounts by branch."
+  },
+  {
+    "desk": "credit",
+    "id": "crd-loans-branch",
+    "prompt": "new loans booked this year by branch pls"
+  },
+  {
+    "desk": "credit",
+    "id": "crd-loans-branch",
+    "prompt": "Show lending originated at each branch so far this year, broken out by currency."
+  },
+  {
+    "desk": "credit",
+    "id": "ceo-large-exposure",
+    "prompt": "which borrowers do we have the most exposure to in CIB"
+  },
+  {
+    "desk": "credit",
+    "id": "ceo-large-exposure",
+    "prompt": "List our five biggest corporate credit exposures in each currency."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-top-inflow",
+    "prompt": "which ten branches had the most cash coming into customer accounts"
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-top-inflow",
+    "prompt": "Rank the top ten branches for incoming deposits this month."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits",
+    "prompt": "rank branches by how much they hold in deposits"
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits",
+    "prompt": "Show branches in order of total CASA and term deposit balances."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency",
+    "prompt": "incoming deposits per branch split by account currency"
+  },
+  {
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency",
+    "prompt": "For each branch, break down money credited by the currency of the receiving account."
+  }
+]

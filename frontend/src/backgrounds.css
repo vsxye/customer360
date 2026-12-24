@@ -1,0 +1,269 @@
+/* The two wave originals ship with the app. All other artwork is CSS and
+   stays available in the single-file preview and on isolated networks. */
+:root[data-backdrop] {
+  --silk: url('./assets/bg-light.webp');
+  --tide: radial-gradient(ellipse at 8% 80%, #96d4cb, transparent 58%),
+    radial-gradient(ellipse at 96% 10%, #9ebce7, transparent 55%),
+    linear-gradient(120deg, #e0effd, #f0fffd 56%, #b4dcdf);
+  --dawn: radial-gradient(ellipse at 90% 105%, #ffc6a3, transparent 54%),
+    radial-gradient(ellipse at 8% 4%, #c6c4ef, transparent 60%),
+    linear-gradient(148deg, #fbd3cd, #fff1dc 68%, #ecc7cc);
+  --frost: rgb(255 255 255 / .63);
+  --frost-deep: rgb(255 255 255 / .79);
+  --frost-panel: rgb(255 255 255 / .36);
+  --frost-border: rgb(255 255 255 / .58);
+  --frost-shadow: 0 9px 27px rgb(25 32 50 / .085), 0 2px 5px rgb(36 42 61 / .045),
+    inset 0 1px 1px #ffffffbe, inset 0 -1px 2px #63748a1a, inset 0 0 12px #ffffff35;
+  --glint: rgb(255 255 255 / .48);
+  --glaze: rgb(255 255 255 / .11);
+  --rim: #ffffffed;
+}
+:root[data-theme=dark][data-backdrop] {
+  --silk: linear-gradient(#0d0e1444, #0d0e1472), url('./assets/bg-dark.webp');
+  --tide: radial-gradient(ellipse at 5% 82%, #075957, transparent 58%),
+    radial-gradient(ellipse at 96% 8%, #204781, transparent 55%),
+    linear-gradient(120deg, #081326, #0c212b 56%, #182d42);
+  --dawn: radial-gradient(ellipse at 90% 105%, #883d29, transparent 54%),
+    radial-gradient(ellipse at 8% 4%, #483b7d, transparent 60%),
+    linear-gradient(148deg, #401f3a, #251724 68%, #682e38);
+  --frost: rgb(13 15 22 / .72);
+  --frost-deep: rgb(15 16 22 / .87);
+  --frost-panel: rgb(255 255 255 / .08);
+  --frost-border: rgb(255 255 255 / .15);
+  --frost-shadow: 0 10px 32px rgb(0 0 0 / .24), 0 2px 5px #0002,
+    inset 0 1px 1px #ffffff1c, inset 0 -1px 1px #090b1650, inset 0 0 16px #d5e6ff08;
+  --glint: rgb(224 237 255 / .14);
+  --glaze: rgb(229 239 255 / .052);
+  --rim: #eef6ff78;
+}
+:root[data-backdrop=silk] :is(.app, .login), .backdrop-thumb.silk { background-image: var(--silk); }
+:root[data-backdrop=tide] :is(.app, .login), .backdrop-thumb.tide { background-image: var(--tide); }
+:root[data-backdrop=dawn] :is(.app, .login), .backdrop-thumb.dawn { background-image: var(--dawn); }
+:root[data-backdrop] :is(.app, .login), .appearance-settings .backdrop-thumb {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: var(--canvas);
+}
+
+/* Keep the active theme fully opaque inside inputs, table headings, and
+   menus. Glass is confined to surfaces with high-contrast foregrounds. */
+:root[data-surface=glass] {
+  --ink: #101118;
+  --muted: #454957;
+  --line: rgb(24 24 27 / .13);
+  --line-strong: rgb(24 24 27 / .23);
+  --shadow: var(--frost-shadow);
+  --solid: #16171c;
+}
+:root[data-surface=glass][data-theme=dark] {
+  --ink: #fafafa;
+  --muted: #d1d3dd;
+  --line: rgb(255 255 255 / .15);
+  --line-strong: rgb(255 255 255 / .28);
+  --solid: #fafafa;
+}
+:root[data-surface=glass] .app > .topbar > *,
+:root[data-surface=glass] .app .context > *,
+:root[data-surface=glass] .app .history,
+:root[data-surface=glass] .app .pill,
+:root[data-surface=glass] .canvas .tile,
+:root[data-surface=glass] .canvas .score-card,
+:root[data-surface=glass] .canvas .empty-dashboard,
+:root[data-surface=glass] .center .composer,
+:root[data-surface=glass] .suggestions button {
+  background-color: var(--frost);
+  border: 1px solid var(--frost-border);
+  box-shadow: var(--frost-shadow);
+}
+:root[data-surface=glass] .app .history {
+  border-radius: 1.16rem;
+  margin: .46rem 0 .75rem .74rem;
+}
+:root[data-surface=glass] .app .side {
+  background-color: var(--frost);
+  border-color: var(--frost-border);
+}
+:root[data-surface=glass] .app .pill,
+:root[data-surface=glass] .center .composer {
+  background-color: var(--frost-deep);
+}
+:root[data-surface=glass] .app .pill .composer { background: transparent; }
+:root[data-surface=glass] .app .side .composer,
+:root[data-surface=glass] .app .choices button,
+:root[data-surface=glass] .app .composer-actions button:not(.send),
+:root[data-surface=glass] .canvas .metric-summary > div,
+:root[data-surface=glass] .canvas .tile-bar .source:not(.live),
+:root[data-surface=glass] .app .record.active {
+  background-color: var(--frost-panel);
+}
+:root[data-surface=glass] .app .record.active { box-shadow: inset 0 0 0 1px var(--frost-border); }
+/* The central transcript flows over the wallpaper. Diffuse only the
+   text column so the conversation has no visible enclosing panel. */
+:root[data-backdrop]:not([data-backdrop=plain]) .workspace:has(.center) {
+  position: relative;
+  isolation: isolate;
+}
+:root[data-backdrop]:not([data-backdrop=plain]) .workspace:has(.center)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--frost-deep) max(9%, 50% - 22rem),
+    var(--frost-deep) min(91%, 50% + 22rem), transparent);
+  --chat-fade: linear-gradient(transparent, black min(8rem, 23%), black 84%, transparent);
+  -webkit-mask-image: var(--chat-fade);
+  mask-image: var(--chat-fade);
+}
+:root[data-surface=glass] .app .question {
+  background: color-mix(in srgb, var(--subtle) 84%, var(--surface));
+}
+:root[data-surface=glass] .app .inline-data .table-scroll { background: var(--frost); }
+:root[data-contrast=high] .workspace:has(.center) { background-color: var(--surface); }
+:root[data-surface=glass] .app .suggestions button:hover,
+:root[data-surface=glass] .canvas .score-card:hover,
+:root[data-surface=glass] .app .choices button:hover { background-color: var(--surface); }
+:root[data-surface=glass] .app .composer:focus-within { border-color: var(--muted); }
+:root[data-surface=glass] .canvas[style*="background-color"] .tile { background-color: var(--frost-deep); }
+:root[data-surface=glass] .app .history-toggle:hover { background-color: var(--frost-deep); }
+:root[data-surface=glass] .view-switch button[aria-pressed=true] { background-color: var(--surface); }
+:root[data-surface=glass]:not([data-contrast=high]) .app .conversation.pill {
+  background-color: color-mix(in srgb, var(--surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+:root[data-surface=solid][data-backdrop] { --frost: var(--surface); }
+:root[data-backdrop]:not([data-backdrop=plain]) .app .intro { color: var(--ink); }
+:root[data-surface=glass][data-contrast=high][data-backdrop] {
+  --frost: var(--surface);
+  --frost-panel: var(--panel);
+  --frost-deep: var(--surface);
+  --frost-border: var(--ink);
+  --muted: var(--ink);
+  --line: var(--ink);
+  --line-strong: var(--ink);
+}
+
+/* A single shared wallpaper with translucent gradients and inset light.
+   Avoid compositing a backdrop filter, animated mask or pointer-driven paint
+   layer for every dashboard tile, especially on Retina displays. */
+:root[data-surface=glass]:not([data-contrast=high]) .app
+:is(.topbar > *, .history, .context > *, .tile, .score-card, .pill, .center .composer) {
+  background-image: radial-gradient(ellipse 48% 3.8rem at 19% -.75rem, var(--glint), transparent 100%),
+    linear-gradient(123deg, var(--glaze), transparent 37%, transparent 73%, var(--glaze));
+  background-clip: padding-box;
+  box-shadow: inset 0 1px 0 var(--rim), var(--frost-shadow);
+}
+/* The moving report area has a simpler highlight than the stationary glass
+   surfaces. Avoid recomputing several large inset blurs per report. */
+:root[data-surface=glass]:not([data-contrast=high]) .app .canvas :is(.score-card,.tile) {
+  background-image: linear-gradient(128deg, var(--glaze), transparent 42%);
+  box-shadow: inset 0 1px 0 var(--rim), 0 4px 11px #12152a12;
+}
+:root[data-surface=glass] .app :is(.score-card, .tile) { border-radius: 1.12rem; }
+
+:root[data-surface=glass] .app .score-card:hover:not(:disabled) {
+  border-color: var(--tint); background-color: var(--frost-deep);
+}
+
+.appearance-settings { display: grid; grid-template-columns: minmax(0,1fr); gap: .8rem; }
+.appearance-settings fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.appearance-settings legend { font-size: .86rem; font-weight: 600; margin-bottom: .4rem; }
+.appearance-switch, .backdrop-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.appearance-switch button, .backdrop-picker button {
+  font-size: .86rem;
+  padding: .52rem;
+  border-radius: .77rem;
+  border: 1px solid var(--line);
+}
+.appearance-switch button[aria-pressed=true], .backdrop-picker button[aria-pressed=true] {
+  border-color: var(--ink);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  color: var(--ink);
+}
+.appearance-switch button svg { width: 1rem; height: 1rem; }
+.appearance-settings .backdrop-picker button { flex-direction: column; padding: .3rem .3rem .44rem; }
+.appearance-settings .backdrop-thumb {
+  width: 100%;
+  height: clamp(3.4rem, 8.5vh, 4rem);
+  border-radius: .52rem;
+  border: 1px solid var(--line);
+  display: flex;
+  padding: .35rem;
+  justify-content: flex-end;
+}
+.backdrop-thumb svg { background-color: var(--solid); color: var(--solid-ink); border-radius: 50%; width: 1.2rem; height: 1.2rem; padding: .18rem; }
+.appearance-settings footer button:first-child { margin-right: auto; font-size: .82rem; color: var(--muted); }
+@media (max-width: 860px) {
+  :root[data-surface=glass] .app .history, :root[data-surface=glass] .app .side { background-color: var(--frost-deep); }
+}
+@media (max-width: 640px) {
+  :root[data-surface=glass] .app .history { margin: .28rem 0 .4rem .4rem; }
+}
+
+/* Account controls share one surface across staff and offline sessions. */
+.staff-menu { position: relative; flex: none; }
+.profile-popover {
+  position: absolute; top: calc(100% + .55rem); right: 0; z-index: 12;
+  width: min(14rem,84vw); padding: .4rem; border-radius: .95rem;
+  background: var(--surface); border: 1px solid var(--line);
+  box-shadow: var(--shadow), 0 12px 32px #15182724;
+  display: grid; gap: .18rem; grid-template-columns: minmax(0,1fr);
+  animation: appear .15s var(--ease-out);
+}
+.profile-popover strong {
+  padding: .45rem .54rem .65rem; overflow-wrap: anywhere;
+  color: var(--muted); font-size: .87rem; border-bottom: 1px solid var(--line);
+}
+.profile-popover button { justify-content: flex-start; gap: .64rem; padding: .6rem; }
+.profile-popover button:focus-visible { outline-offset: -2px; outline-color: var(--ink); }
+dialog:has(.settings-layout) { width: min(44rem, 94vw); max-height: 93dvh; }
+.dialog-inner:has(.settings-layout) { gap: 0; padding: 0; }
+.dialog-inner:has(.settings-layout) > header { padding: .8rem 1.05rem; border-bottom: 1px solid var(--line); }
+.settings-layout {
+  display: grid; grid-template-columns: 11rem minmax(0,1fr);
+  height: min(34rem,calc(93dvh - 4rem)); min-height: 0;
+}
+.settings-layout [role=tablist] {
+  display: flex; flex-direction: column; padding: 1rem .6rem;
+  background: var(--panel); border-right: 1px solid var(--line); gap: .22rem;
+  overflow: auto;
+}
+.settings-layout [role=tab] {
+  color: var(--muted); justify-content: flex-start; gap: .61rem;
+  padding: .66rem .72rem; flex: none;
+}
+.settings-layout [role=tab][aria-selected=true] {
+  color: var(--ink); background: var(--surface); border-color: var(--line);
+}
+.settings-layout [role=tabpanel] {
+  overflow: auto; padding: 1.38rem 1.6rem; scrollbar-width: thin; outline-offset: -3px;
+}
+.settings-layout [role=tabpanel] h3 { font-size: 1.22rem; margin: 0 0 1.15rem; }
+.settings-layout .profile-details > div, .preferences label {
+  display: flex; align-items: center; padding-block: .87rem;
+  gap: .58rem; border-bottom: 1px solid var(--line); font-size: .92rem;
+}
+.profile-details dt { color: var(--muted); flex: none; }
+.profile-details dd { text-align: right; margin-left: auto; min-width: 0; }
+.profile-details small { display: block; margin-top: .28rem; line-height: 1.35; }
+.preferences label input { margin-left: auto; accent-color: var(--solid); flex: none; }
+.policy-sections { display: grid; gap: 1.06rem; }
+.policy-sections h4 { margin: 0 0 .35rem; font-size: .97rem; }
+.policy-sections p + p { margin-top: .44rem; }
+@media (max-width: 620px) {
+  .settings-layout { grid-template-columns: 3.45rem minmax(0,1fr); }
+  .settings-layout [role=tablist] { padding: .7rem .42rem; }
+  .settings-layout [role=tab] { justify-content: center; padding: .7rem .35rem; }
+  .settings-layout [role=tab] span { display: none; }
+  .settings-layout [role=tabpanel] { padding: 1rem .8rem; }
+  .settings-layout .profile-details > div { display: block; }
+  .profile-details dd { margin-top: .25rem; text-align: left; }
+  .appearance-switch button { gap: .28rem; padding-inline: .25rem; }
+  .appearance-settings .backdrop-picker { gap: .36rem; }
+}
+@media (max-width: 360px) {
+  .appearance-switch button svg, .preferences > label > svg { display: none; }
+}

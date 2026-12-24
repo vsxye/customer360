@@ -1,0 +1,117 @@
+# Personal, loopback-only PostgreSQL workspace with a dedicated data volume.
+name: customer360-laptop
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: appowner
+      POSTGRES_DB: customer360_local
+      POSTGRES_PASSWORD: ${C360_LOCAL_DB_KEY:?Run the Windows launcher to generate local secrets}
+    # Failed COPY statements can contain source rows in database error context.
+    logging: {driver: none}
+    shm_size: 512mb
+    volumes:
+      - local_data:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "appowner", "-d", "customer360_local"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    pull_policy: never
+    restart: unless-stopped
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    image: customer360-laptop-backend:2026.12.24.2
+    pull_policy: never
+    restart: unless-stopped
+    build:
+      context: ./backend
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8000
+      - --threads=8
+      - --max-request-body-size=4194304
+      - app.main:app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks: [private]
+    environment: &runtime-env
+      APP_ENV: workstation
+      AUTH_ENABLED: "true"
+      DEMO_ENABLED: "false"
+      DEMO_ONLY: "false"
+      FLASK_SECRET_KEY: ${C360_LOCAL_SESSION_KEY:?Run the Windows launcher to generate local secrets}
+      CORS_ORIGINS: http://127.0.0.1:${C360_LOCAL_PORT:-3300},http://localhost:${C360_LOCAL_PORT:-3300}
+      POSTGRES_URL: postgresql+psycopg://workspace_user:${C360_RUNTIME_PASSWORD:?Use setup_and_run.bat}@postgres:5432/customer360_local
+      POSTGRES_DSN: postgresql://workspace_user:${C360_RUNTIME_PASSWORD:?Use setup_and_run.bat}@postgres:5432/customer360_local
+      REDIS_URL: redis://redis:6379/0
+      REPORTING_BACKEND: postgres
+      ORACLE_USER: ""
+      ORACLE_PASSWORD: ""
+      ORACLE_DSN: ""
+      AGENT_LLM_ENABLED: "false"
+      LLM_NARRATE_ENABLED: "false"
+      LLM_TIMEOUT_SECONDS: "0.5"
+      LLM_BASE_URL: http://127.0.0.1:11434/v1
+      EMBEDDING_BASE_URL: http://127.0.0.1:11434/api/embed
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import json, urllib.request as u; status=json.load(u.urlopen('http://127.0.0.1:8000/api/auth/me',timeout=2)); assert not status['demo_enabled'] and status['auth_enabled']"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # Only explicit one-shot commands can activate maintenance privileges.
+  maintenance:
+    image: customer360-laptop-backend:2026.12.24.2
+    pull_policy: never
+    profiles: ["maintenance"]
+    restart: "no"
+    command: ["/app/.venv/bin/python", "-m", "app.db.laptop_setup", "status"]
+    networks: [private]
+    logging: {driver: none}
+    environment:
+      <<: *runtime-env
+      C360_RUNTIME_PASSWORD: ${C360_RUNTIME_PASSWORD:?Use setup_and_run.bat}
+      POSTGRES_URL: postgresql+psycopg://appowner:${C360_LOCAL_DB_KEY}@postgres:5432/customer360_local
+      POSTGRES_DSN: postgresql://appowner:${C360_LOCAL_DB_KEY}@postgres:5432/customer360_local
+
+  frontend:
+    image: customer360-laptop-frontend:2026.12.24.2
+    pull_policy: never
+    restart: unless-stopped
+    build:
+      context: ./frontend
+    networks: [private, web]
+    ports:
+      - "127.0.0.1:${C360_LOCAL_PORT:-3300}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/auth/me"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+networks:
+  private:
+    internal: true
+  web: {}
+volumes:
+  local_data:

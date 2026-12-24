@@ -1,0 +1,125 @@
+# Image-only runtime. airgap.py creates a private, host-specific .airgap.env.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    pull_policy: never
+    restart: unless-stopped
+    networks: [private]
+    # Import errors may include row content. The importer emits sanitized diagnostics.
+    logging: {driver: none}
+    environment:
+      POSTGRES_USER: customer360
+      POSTGRES_DB: ${C360_DATABASE:?}
+      POSTGRES_PASSWORD: ${C360_PASSWORD:?}
+    volumes: [data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "customer360", "-d", "${C360_DATABASE:?}"]
+      interval: 3s
+      timeout: 4s
+      retries: 40
+  redis:
+    image: redis:7-alpine
+    pull_policy: never
+    restart: unless-stopped
+    networks: [private]
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  ollama:
+    image: ollama/ollama:0.40.25
+    pull_policy: never
+    restart: unless-stopped
+    networks: [private]
+    environment:
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_NO_CLOUD: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_CONTEXT_LENGTH: "4096"
+    volumes: [models:/root/.ollama]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+  backend:
+    image: customer360-airgap-backend:2026.12.24.2
+    pull_policy: never
+    restart: unless-stopped
+    networks: [private]
+    command:
+      - /app/.venv/bin/waitress-serve
+      - --listen=0.0.0.0:8000
+      - --threads=8
+      - --max-request-body-size=4194304
+      - app.main:app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    environment: &web-env
+      APP_ENV: production
+      AUTH_ENABLED: "true"
+      DEMO_ONLY: "false"
+      DEMO_ENABLED: "false"
+      FLASK_SECRET_KEY: ${C360_SESSION:?}
+      CORS_ORIGINS: ${C360_ORIGIN:?}
+      POSTGRES_URL: postgresql+psycopg://${C360_RUNTIME_USER:?}:${C360_RUNTIME_PASSWORD:?}@postgres:5432/${C360_DATABASE:?}
+      POSTGRES_DSN: postgresql://${C360_RUNTIME_USER:?}:${C360_RUNTIME_PASSWORD:?}@postgres:5432/${C360_DATABASE:?}
+      REDIS_URL: redis://redis:6379/0
+      REPORTING_BACKEND: postgres
+      AGENT_LLM_ENABLED: "true"
+      LLM_NARRATE_ENABLED: "false"
+      LLM_BASE_URL: http://ollama:11434/v1
+      LLM_MODEL: qwen2.5:7b
+      LLM_ANSWER_MODEL: qwen2.5:3b
+      LLM_TIMEOUT_SECONDS: "100"
+      EMBEDDING_MODEL: bge-m3:latest
+      EMBEDDING_BASE_URL: http://ollama:11434/api/embed
+      EMBEDDING_DIM: "1024"
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import json,urllib.request as u; s=json.load(u.urlopen('http://127.0.0.1:8000/api/auth/me',timeout=3)); assert s['auth_enabled'] and s['demo_only'] is False and s['demo_enabled'] is False"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  # Only operator-initiated one-shot commands use the database owner.
+  maintenance:
+    image: customer360-airgap-backend:2026.12.24.2
+    pull_policy: never
+    profiles: ["maintenance"]
+    restart: "no"
+    networks: [private]
+    logging: {driver: none}
+    command: ["/app/.venv/bin/python", "-m", "app.db.laptop_role"]
+    environment:
+      <<: *web-env
+      C360_RUNTIME_PASSWORD: ${C360_RUNTIME_PASSWORD:?}
+      POSTGRES_URL: postgresql+psycopg://customer360:${C360_PASSWORD:?}@postgres:5432/${C360_DATABASE:?}
+      POSTGRES_DSN: postgresql://customer360:${C360_PASSWORD:?}@postgres:5432/${C360_DATABASE:?}
+  frontend:
+    image: customer360-airgap-frontend:2026.12.24.2
+    pull_policy: never
+    restart: unless-stopped
+    networks: [private, web]
+    ports: ["127.0.0.1:${C360_PORT:?}:80"]
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/auth/me"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+networks:
+  private:
+    internal: true
+  web: {}
+volumes:
+  data:
+  models:

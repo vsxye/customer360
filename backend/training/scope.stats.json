@@ -1,0 +1,140 @@
+{
+  "boards": {
+    "agency-banking": {
+      "config": {
+        "alpha": 5.522149220681107e-06,
+        "epochs": 14,
+        "negative": 0.503000367911107,
+        "noisy": 1.1706983509735693,
+        "power": 0.5669256698922327,
+        "schema": 0.9475277400041344
+      },
+      "in_scope_recall": 0.9615384615384616,
+      "outside_rejection": 0.988399071925754,
+      "score": 0.9720441971022018,
+      "seed": 67
+    },
+    "ceo": {
+      "config": {
+        "alpha": 1.0833652992226256e-05,
+        "epochs": 19,
+        "negative": 0.1639431530546563,
+        "noisy": 0.5958026739916926,
+        "power": 0.4612232777807159,
+        "schema": 1.9402508553481532
+      },
+      "in_scope_recall": 0.9774774774774775,
+      "outside_rejection": 0.9831880448318805,
+      "score": 0.9809551443786356,
+      "seed": 167
+    },
+    "cfo": {
+      "config": {
+        "alpha": 5.4638213536233705e-06,
+        "epochs": 21,
+        "negative": 0.3250475602062288,
+        "noisy": 1.18976745234479,
+        "power": 0.20926649723989044,
+        "schema": 0.6156600600408377
+      },
+      "in_scope_recall": 0.9733333333333334,
+      "outside_rejection": 0.9928486293206198,
+      "score": 0.9784216883632855,
+      "seed": 137
+    },
+    "credit": {
+      "config": {
+        "alpha": 7.539006561413335e-06,
+        "epochs": 13,
+        "negative": 0.21458766086073705,
+        "noisy": 1.031062840699334,
+        "power": 0.16851687023403736,
+        "schema": 1.1729841827149534
+      },
+      "in_scope_recall": 0.989010989010989,
+      "outside_rejection": 0.988456865127582,
+      "score": 0.989935572789729,
+      "seed": 87
+    },
+    "customer-360": {
+      "config": {
+        "alpha": 5.586005890346981e-06,
+        "epochs": 19,
+        "negative": 0.22680839473249415,
+        "noisy": 0.4682847539579247,
+        "power": 0.2977514953508448,
+        "schema": 1.8203846292796053
+      },
+      "in_scope_recall": 0.9557377049180328,
+      "outside_rejection": 0.9556650246305419,
+      "score": 0.9552853979642189,
+      "seed": 32
+    },
+    "head-of-business": {
+      "config": {
+        "alpha": 0.00027161895182828736,
+        "epochs": 8,
+        "negative": 0.12582734689607056,
+        "noisy": 0.9227912007867193,
+        "power": 0.5918036709976939,
+        "schema": 0.4844229045765467
+      },
+      "in_scope_recall": 0.9701492537313433,
+      "outside_rejection": 0.935655253837072,
+      "score": 0.9598535861322717,
+      "seed": 15
+    },
+    "marketing": {
+      "config": {
+        "alpha": 4.200767739515639e-06,
+        "epochs": 9,
+        "negative": 0.17619943054011789,
+        "noisy": 0.5624792296282797,
+        "power": 0.08321455992877846,
+        "schema": 1.4309556922158806
+      },
+      "in_scope_recall": 0.9285714285714286,
+      "outside_rejection": 0.9907292954264524,
+      "score": 0.9439062459074983,
+      "seed": 31
+    },
+    "rm": {
+      "config": {
+        "alpha": 7.539006561413335e-06,
+        "epochs": 13,
+        "negative": 0.21458766086073705,
+        "noisy": 1.031062840699334,
+        "power": 0.16851687023403736,
+        "schema": 1.1729841827149534
+      },
+      "in_scope_recall": 0.9507042253521126,
+      "outside_rejection": 0.9799222797927462,
+      "score": 0.9570798026500974,
+      "seed": 87
+    }
+  },
+  "candidate_fits": 1360,
+  "checksum": "f4c071f4d208c75317af5d6a0d05c61e6aa05989b52c54431f29ccbfe3274f63",
+  "coverage": {
+    "objects": 24,
+    "queries": 60,
+    "reports": 46
+  },
+  "development_rows": 3549,
+  "elapsed_seconds": 2516.613,
+  "metadata_examples": 408,
+  "rounds": 170,
+  "schema_digest": "1f500f252225551cab20f8cdc2d7979019bb84cc05160490b57b1ecb3bee946e",
+  "sources": [
+    {
+      "rows": 840000,
+      "sha256": "d8a7488afadbf072d57555204faeaf7f8d349cfafdf8232aaab7f7161fe9c2ed"
+    },
+    {
+      "rows": 115000,
+      "sha256": "0bc33373ba26354e854a2937bb00a89e1f3bcd4f56f1481bd1b86ee7d1da72ff"
+    }
+  ],
+  "validation": "Distinct normalized word groups withheld. Includes a fixed noisy variant per group. Scores select parameters, not independent test results.",
+  "validation_rows": 1828
+}

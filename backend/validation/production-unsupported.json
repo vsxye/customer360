@@ -1,0 +1,50 @@
+[
+  {
+    "desk": "customer-360",
+    "id": "",
+    "prompt": "What was the last external bureau score for this borrower?",
+    "explanation": "Internal snapshots alone cannot supply an external credit bureau score."
+  },
+  {
+    "desk": "rm",
+    "id": "",
+    "prompt": "Who is the top relationship manager at each branch on loan recovery rate?",
+    "explanation": "The approved per-branch leaderboard ranks deposits. Substituting it would answer the wrong question."
+  },
+  {
+    "desk": "ceo",
+    "id": "",
+    "prompt": "Rank the five branches with the highest fees per employee.",
+    "explanation": "The fee totals do not provide branch employee counts. A per-employee ranking cannot be derived."
+  },
+  {
+    "desk": "cfo",
+    "id": "",
+    "prompt": "Can you check the margin against the approved annual budget?",
+    "explanation": "Budget figures and the intended margin are missing. Ask for the measure and approved budget source."
+  },
+  {
+    "desk": "head-of-business",
+    "id": "",
+    "prompt": "Compare the HNI deposit balance with the same day five years ago.",
+    "explanation": "The HNI deposit comparison covers two preceding years only."
+  },
+  {
+    "desk": "marketing",
+    "id": "",
+    "prompt": "Which campaign brought in the most new retail customers?",
+    "explanation": "Monthly retail onboarding counts do not include campaign attribution."
+  },
+  {
+    "desk": "credit",
+    "id": "",
+    "prompt": "How many of our borrowers have loans that are exactly 45 days overdue at each branch?",
+    "explanation": "Neither the over-90-day measure nor branch arrears totals answer an exact 45-day borrower count."
+  },
+  {
+    "desk": "agency-banking",
+    "id": "",
+    "prompt": "Show the ten agents with the most deposit inflows this month.",
+    "explanation": "Branch rankings cannot be passed off as individual agent rankings."
+  }
+]

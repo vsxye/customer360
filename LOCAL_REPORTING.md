@@ -1,50 +1,67 @@
-# Local PostgreSQL reporting
+# Staff access and local PostgreSQL reporting
 
-Build: 2026.12.23.5
+**Release 2026.12.24.2 · Operations guide**
 
-## What was imported here
+Choose the instructions that match the installed project. Each project has its own database, settings and staff records. Importing data does not grant anyone access.
 
-The existing PostgreSQL banking_ai database contains 18,140,560 copied rows from 24 Oracle source tables/views. Each source's count was checked against the number streamed from the same read-only Oracle transaction and against PostgreSQL's stored row count. Only columns referenced by the approved reports and profile lookups were exported. Rows were not limited to one customer or reporting date. The database occupies about 3 GB including indexes.
+| Installation | Entry point | Staff administration |
+| --- | --- | --- |
+| Windows or macOS workstation | [Workstation launcher](START-HERE.md) | One-shot `maintenance` service |
+| Isolated Linux server | [Verified transfer kit](AIRGAP.md) | `python3 airgap.py staff` from the installation directory |
+| Existing Windows installation using `docker-compose.yml` | Windows option **6** | `app.db.staff` in the existing backend container |
 
-The active generation and source/import timestamps are stored in oracle_reporting.__snapshot. All eight dashboard tabs and customer, account, history, credit evidence, branch and risk lookups use PostgreSQL when REPORTING_BACKEND=postgres. Existing SSO and customer/report authorization still apply.
+## Grants and identity
 
-No customer records, database dump or credentials are included in the application ZIP. This computer already has the imported data. On another computer, the code ZIP alone cannot recreate customer records without an authorized Oracle connection for the initial import, or a separately managed database migration.
+An authorised operator provisions each staff account. Give each employee only the approved customer scope and reporting desks. The staff password is separate from the source reader password. The private prompt accepts a non-blank printable password of 12 to 256 characters.
 
-## Run and refresh
+| Grant | Permitted scope |
+| --- | --- |
+| `analyst` with `--prompt-cif` | Customer 360 for specific customer identifiers. Repeat the flag once per permitted customer. |
+| `customer_360_all` | All customer files. Use only with explicit authorisation. This grant and a list of individual customers are mutually exclusive. |
+| `rm_reporting`, `ceo_reporting`, `cfo_reporting` | The corresponding relationship management, CEO or CFO desk. |
+| `business_reporting`, `marketing_reporting`, `credit_reporting`, `agency_reporting` | Head of business, marketing, credit or agency banking respectively. |
+| `bank_reporting` | All reporting desks. Customer files require a separate grant. |
+| `private_profile` | Additional permission to request private fields for an authorised customer with a recorded purpose. |
+| `admin` | Administrative checks, including model health and schema inspection. Reporting and customer access are granted separately. |
 
-Run setup_and_run.bat. Setup reuses the existing PostgreSQL volume and snapshot, validates the application build, and starts the application. The sidebar says PostgreSQL snapshot and shows the source snapshot date. Widget reporting dates are distinct from the import timestamp.
+Repeat `--role` to combine permissions. **`set-access` replaces the full list of roles and customer grants.** Include every grant the employee should retain. Password resets, access changes and account disabling revoke existing sessions. Never put customer identifiers or passwords on the command line.
 
-For a refresh while the application is running:
+## Administer the workstation
 
-```powershell
-docker compose exec -T backend uv run --no-sync python -m app.db.import_reporting
+The first run of option **7** prompts for staff creation when the staff table is empty. For later administration, start the existing workspace and run the relevant command from the original extracted folder. Use a trusted local Docker context and the matching `.laptop.local`. Replace the example usernames before running a command.
+
+```sh
+docker compose --project-name customer360-laptop --env-file .laptop.local -f compose.laptop.yml run --rm --no-deps --pull never maintenance /app/.venv/bin/python -m app.db.staff create credit_reader --role credit_reporting
 ```
 
-Or use the launcher:
+For a customer-specific grant, enter the authorised customer identifier at the hidden prompt.
 
-```powershell
-.\setup_and_run.bat -RefreshData
+```sh
+docker compose --project-name customer360-laptop --env-file .laptop.local -f compose.laptop.yml run --rm --no-deps --pull never maintenance /app/.venv/bin/python -m app.db.staff create customer_reader --role analyst --prompt-cif
 ```
 
-Oracle credentials and network/VPN access are needed for import/refresh. Existing local reports do not require Oracle availability. The /api/reporting/status endpoint requires sign-in and reports the active generation, timestamps, source count and copied row count.
+The same command prefix through `app.db.staff` accepts `reset-password USERNAME`, `disable USERNAME`, `enable USERNAME` or `set-access USERNAME --role ROLE`. Check a permitted and a denied request after any grant change.
 
-## Integrity and refresh behavior
+The workstation and isolated server use `workspace_user` for the web API. This restricted PostgreSQL role reads approved reporting data, supports sign-in, sessions, throttles and conversation history, and appends audit records. Separate maintenance tasks manage staff, imports, migrations and database grants. Docker administration is privileged access.
 
-Imports build and index an isolated schema. A failed import discards only its own incomplete staging schema and leaves the previously published snapshot available. Successful refreshes atomically update the active snapshot pointer. Each application request pins a generation, including parallel widget/evidence queries, so a refresh cannot mix old and new source data within that request. Prior data generations are retained; repeated full refreshes therefore require additional disk space. Existing application tables, audit records and vector embeddings are not replaced.
+## Existing Windows and legacy Compose installations
 
-A report-catalog fingerprint detects when a code update requires a compatible data refresh. Redis report and metadata keys include the snapshot generation, avoiding reuse of an older import's cached figures. Query execution uses read-only PostgreSQL transactions and the existing approved report catalog with bound parameters and statement/row limits. Oracle date functions, integer division and percentage literals are translated and tested against Oracle.
+Use this path only for an installation already tied to `docker-compose.yml`. Preserve the original Compose project name, volume mappings and private environment files. Back up the existing PostgreSQL database, application secrets and any retained identity storage before upgrading. Avoid volume removal commands. The current application uses PostgreSQL staff accounts. Check access separately when migrating from an earlier identity service.
 
-## Validation performed
+Run one command from PowerShell in the existing project directory.
 
-- 24 source row counts matched: 18,140,560 total rows.
-- 54/54 approved reports/lookups matched Oracle for a validation customer and reporting date; bank-wide reports were included.
-- All eight actual application dashboard routes returned their complete approved widget sets with PostgreSQL sources and no source-query errors while Oracle reporting access was deliberately blocked in the validation process.
-- Credit-history, affordability, branch-RM ranking and customer-summary routes were exercised on the imported database.
-- A real isolated small-source import and induced failing refresh verified atomic publication, preservation of the previous snapshot and failed-stage cleanup.
-- 84 backend tests, the 20,000-query routing regression, the routing/UI/SQL audit, TypeScript/Vite build and Docker builds passed.
+| Task | Command |
+| --- | --- |
+| Start with the existing configuration | `.\setup_and_run.bat -Source Legacy` |
+| Explicitly refresh a configured Oracle snapshot | `.\setup_and_run.bat -Source Legacy -RefreshData` |
+| Create a customer-scoped staff account after startup | `docker compose exec backend .venv/bin/python -m app.db.staff create customer_reader --role analyst --prompt-cif` |
 
-## Coverage limits
+The legacy launcher can write the Oracle DSN, user and password into `backend/.env`. Those settings can reach the backend container. Protect the root `.env`, `backend/.env`, the session key and Docker access accordingly. The legacy Compose file also uses its configured PostgreSQL account for the backend. For new deployments use the workstation or isolated server workflow with a separate restricted web role.
 
-A local copy cannot add records that are absent from Oracle. Empty transaction, transfer, payment or credit-score feeds remain empty for the affected customers and dates; that does not prove no real-world activity. The import includes the 24 sources used by the application's approved reports, not every unrelated object in the Oracle schema. Newly approved reports may require another import.
+With `REPORTING_BACKEND=postgres` the launcher can reuse a compatible snapshot. Without an existing snapshot it needs an authorised source. The default legacy browser port is 3000. Use the address printed by the launcher if it selects a different port. The legacy project does not use the workstation's `.laptop.local` or its data volume.
 
-Recorded salary and application income are shown with provenance and remain unverified until currency, frequency, freshness and completeness are established. Historical snapshots are not a complete contractual repayment record or an external credit bureau report. Affordability uses demonstration policy and never approves lending automatically.
+## Check the reporting generation
+
+In a signed-in staff session, `GET /api/reporting/status` identifies the current reporting source, generation and timestamps when available. Compare the relevant date, currency, branch definition and customer scope with the approved source. A saved conversation can still show older values after a refresh. Request a fresh report before relying on the latest figures.
+
+See [import validation](IMPORT.md), [offline recovery](OFFLINE.md) and [security controls](SECURITY.md) for the operator checks before rollout.

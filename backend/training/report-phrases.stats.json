@@ -1,0 +1,90 @@
+{
+  "cores": {
+    "agency-banking": 303,
+    "ceo": 641,
+    "cfo": 371,
+    "credit": 589,
+    "customer-360": 1361,
+    "head-of-business": 298,
+    "marketing": 477,
+    "rm": 524
+  },
+  "counts": {
+    "agency-banking": 105000,
+    "ceo": 105000,
+    "cfo": 105000,
+    "credit": 105000,
+    "customer-360": 105000,
+    "head-of-business": 105000,
+    "marketing": 105000,
+    "rm": 105000
+  },
+  "grammar_sha256": "20b62b65ab27198ccb471331d173b5ac3587985bb34ed786df2e340112b9a335",
+  "reports": {
+    "agency-banking": {
+      "agb-branch-deposits": 35000,
+      "agb-inflow-by-account-currency": 35000,
+      "agb-top-inflow": 35000
+    },
+    "ceo": {
+      "ceo-bottom-branches": 17500,
+      "ceo-cost-income": 17500,
+      "ceo-large-exposure": 17500,
+      "ceo-npl-segment": 17500,
+      "ceo-top-branches": 17500,
+      "ceo-yoy-pnl": 17500
+    },
+    "cfo": {
+      "cfo-branch-profit": 26250,
+      "cfo-gl-summary": 26250,
+      "cfo-income-mix": 26250,
+      "cfo-mtd-pnl": 26250
+    },
+    "credit": {
+      "ceo-large-exposure": 26250,
+      "crd-arrears-branch": 26250,
+      "crd-loans-branch": 26250,
+      "crd-npl-branch": 26250
+    },
+    "customer-360": {
+      "c360-accounts": 7000,
+      "c360-credit-history": 7000,
+      "c360-credit-utilisation": 7000,
+      "c360-cross-border": 7000,
+      "c360-delinquency": 7000,
+      "c360-digital-channels": 7000,
+      "c360-last-30": 7000,
+      "c360-loan-position": 7000,
+      "c360-loan-repayment": 7000,
+      "c360-month-end": 7000,
+      "c360-net-position": 7000,
+      "c360-products": 7000,
+      "c360-profile": 7000,
+      "c360-revenue": 7000,
+      "c360-txn-volume": 7000
+    },
+    "head-of-business": {
+      "hob-active-loans": 35000,
+      "hob-deposit-trend": 35000,
+      "hob-revenue-kpis": 35000
+    },
+    "marketing": {
+      "mkt-customer-growth": 17500,
+      "mkt-deposit-growth": 17500,
+      "mkt-deposit-mix": 17500,
+      "mkt-dormant-accounts": 17500,
+      "mkt-dormant-by-branch": 17500,
+      "mkt-retail-status": 17500
+    },
+    "rm": {
+      "rm-account-stats": 17500,
+      "rm-all-performance": 17500,
+      "rm-best-by-branch": 17500,
+      "rm-deposit-trend": 17500,
+      "rm-loan-repayment": 17500,
+      "rm-loan-trend": 17500
+    }
+  },
+  "sha256": "d8a7488afadbf072d57555204faeaf7f8d349cfafdf8232aaab7f7161fe9c2ed",
+  "total": 840000
+}

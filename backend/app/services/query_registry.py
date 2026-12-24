@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.services.dashboard_queries import DASHBOARD_METRICS
+from app.services.dashboard_queries import DASHBOARD_METRICS, RM_CUSTOMERS
 
 
 @dataclass(frozen=True)
@@ -20,7 +20,8 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
     "BRANCH_NAME": ApprovedQuerySpec(
         name="BRANCH_NAME", required_params=("branch_code",), timeout_seconds=4, max_rows=1,
         scope="bank", description="Recorded branch name lookup.",
-        sql="SELECT MAX(branch_name) AS branch_name FROM dtmas_brn_details_fcubs WHERE branch_code = :branch_code",
+        sql="""SELECT MIN(TRIM(branch_name)) AS branch_name FROM dtmas_brn_details_fcubs
+            WHERE branch_code = :branch_code HAVING COUNT(DISTINCT TRIM(branch_name)) = 1""",
     ),
     "NBS_RISK_RATING": ApprovedQuerySpec(
         name="NBS_RISK_RATING", required_params=("cust_no",), timeout_seconds=4, max_rows=1,
@@ -40,9 +41,63 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
             SELECT cust_no FROM tvmas_account_products_loans WHERE account_no = :account_no
         """,
     ),
+    "CUSTOMER_REFERENCE": ApprovedQuerySpec(
+        "CUSTOMER_REFERENCE", ("cust_no",), 5, 2, "customer",
+        "Check identifier uniqueness in the primary and secondary reference sources.",
+        """
+            SELECT 'primary' AS origin, COUNT(*) AS matches FROM dtmas_cif_details
+            WHERE cust_no = :cust_no
+            UNION ALL
+            SELECT 'secondary', COUNT(*) FROM dtmas_cif_details_fcubs
+            WHERE cust_no = :cust_no
+        """,
+    ),
+    "CUSTOMER_ACCOUNT_OPTIONS": ApprovedQuerySpec(
+        "CUSTOMER_ACCOUNT_OPTIONS", ("cust_no", "exec_date"), 8, 201, "customer",
+        "Linked products open by the selected date, with their recorded status and currency.",
+        """
+            SELECT account_no, 'deposit' AS kind, product, currency, account_status AS status
+            FROM tvmas_account_products
+            WHERE cust_no = :cust_no AND (open_date IS NULL OR open_date < :exec_date + 1)
+            UNION ALL
+            SELECT account_no, 'loan', product, currency, account_status
+            FROM tvmas_account_products_loans
+            WHERE cust_no = :cust_no AND (open_date IS NULL OR open_date < :exec_date + 1)
+            ORDER BY kind, account_no
+        """,
+    ),
+    "CUSTOMER_PERIODS": ApprovedQuerySpec(
+        "CUSTOMER_PERIODS", ("cust_no",), 6, 36, "customer",
+        "Recent available dates for deposit and loan snapshots. Not payment dates.",
+        """
+            SELECT DISTINCT exec_date, 'deposit' AS kind FROM tvmas_cas_details
+            WHERE cif_no = :cust_no AND exec_date IS NOT NULL
+            UNION ALL
+            SELECT DISTINCT exec_date, 'loan' FROM tvmas_cl_details
+            WHERE cif_id = :cust_no AND exec_date IS NOT NULL
+            ORDER BY exec_date DESC, kind
+        """,
+    ),
+    "RM_REFERENCE": ApprovedQuerySpec(
+        "RM_REFERENCE", ("rm_id",), 5, 1, "relationship-manager",
+        "Require an unambiguous non-pooled name for an explicit manager ID.",
+        """
+            SELECT MIN(TRIM(relationship_mngr)) AS rm_name
+            FROM dtmas_cif_details_fcubs
+            WHERE rm_id = :rm_id
+            HAVING COUNT(DISTINCT TRIM(relationship_mngr)) = 1
+               AND COUNT(TRIM(relationship_mngr)) = COUNT(*)
+               AND UPPER(MIN(TRIM(relationship_mngr))) <> 'RETAIL'
+        """,
+    ),
+    "RM_LINKED_CUSTOMERS": ApprovedQuerySpec(
+        "RM_LINKED_CUSTOMERS", ("rm_id",), 8, 201, "relationship-manager",
+        "Customer identifiers with a single recorded RM assignment. Entitlements are checked per CIF.",
+        RM_CUSTOMERS + " ORDER BY c.cust_no",
+    ),
     "RECENT_CASH_FLOW": ApprovedQuerySpec(
         name="RECENT_CASH_FLOW",
-        required_params=("cust_no", "exec_date"),
+        required_params=("cust_no", "history_start", "exec_date"),
         timeout_seconds=8,
         max_rows=30,
         scope="customer",
@@ -53,6 +108,7 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                    SUM(CASE WHEN atn.drcr_ind = 'D' THEN atn.lcy_amount ELSE 0 END) AS outflow
             FROM ftmas_atn_balance_fcubs atn
             WHERE atn.related_customer = :cust_no
+              AND atn.exec_date >= :history_start
               AND atn.exec_date >= :exec_date - 29
               AND atn.exec_date < :exec_date + 1
             GROUP BY TRUNC(atn.exec_date)
@@ -111,9 +167,10 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
         timeout_seconds=5,
         max_rows=1,
         scope="customer",
-        description="Total active loan outstanding balance as of the selected date.",
+        description="Active MWK loan outstanding as of the selected date. Blank for mixed, unknown or non-local currencies.",
         sql="""
-            SELECT SUM(TOTAL_OUTSTANDING) AS total_liabilities
+            SELECT CASE WHEN COUNT(*) = COUNT(CCY_CODE) AND COUNT(DISTINCT CCY_CODE) = 1
+                               AND MIN(CCY_CODE) = 'MWK' THEN SUM(TOTAL_OUTSTANDING) END AS total_liabilities
             FROM TVMAS_CL_DETAILS
             WHERE CIF_ID = :cust_no
               AND LON_STATUS = 'A'
@@ -132,13 +189,14 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                 x.account_no,
                 x.product,
                 x.product_category,
+                x.account_status,
                 x.open_date,
                 y.ACC_CURRENT_BAL_ACY,
                 y.ACC_CCY AS currency,
                 y.ACC_CURRENT_BAL_LCY
             FROM tvmas_account_products x
             JOIN tvmas_cas_details y
-              ON x.account_no = y.CIF_ACC_NUM
+              ON x.account_no = y.CIF_ACC_NUM AND x.cust_no = y.CIF_NO
             WHERE x.cust_no = :cust_no
               AND y.exec_date = :exec_date
         """,
@@ -155,6 +213,7 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                 x.account_no,
                 x.product,
                 x.product_category,
+                x.account_status,
                 x.open_date,
                 y.total_outstanding,
                 y.ccy_code AS currency,
@@ -165,14 +224,14 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                 y.total_arr
             FROM tvmas_account_products_loans x
             JOIN tvmas_cl_details y
-              ON x.account_no = y.LON_ACC_NO
+              ON x.account_no = y.LON_ACC_NO AND x.cust_no = y.CIF_ID
             WHERE x.cust_no = :cust_no
               AND y.exec_date = :exec_date
         """,
     ),
     "DEPOSIT_HISTORY": ApprovedQuerySpec(
         name="DEPOSIT_HISTORY",
-        required_params=("cust_no", "exec_date"),
+        required_params=("cust_no", "history_start", "exec_date"),
         timeout_seconds=10,
         max_rows=360,
         scope="account",
@@ -192,7 +251,7 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                 FROM TVMAS_CAS_DETAILS c
                 JOIN DTMAS_TIME_SERIES d ON c.EXEC_DATE = d.CALENDAR_DATE
                 WHERE c.CIF_NO = :cust_no
-                  AND c.acc_type = 'Y'
+                  AND c.exec_date >= :history_start
                   AND d.calendar_date <= :exec_date
             ) t
             WHERE t.rn = 1
@@ -201,7 +260,7 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
     ),
     "INFLOW_OUTFLOW": ApprovedQuerySpec(
         name="INFLOW_OUTFLOW",
-        required_params=("cust_no", "exec_date"),
+        required_params=("cust_no", "history_start", "exec_date"),
         timeout_seconds=10,
         max_rows=120,
         scope="customer",
@@ -213,8 +272,9 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
                 dt.cal_month,
                 dt.cal_year
             FROM ftmas_atn_balance_fcubs atn
-            JOIN dtmas_time_series dt ON atn.exec_date = dt.calendar_date
+            JOIN dtmas_time_series dt ON TRUNC(atn.exec_date) = dt.calendar_date
             WHERE atn.related_customer = :cust_no
+              AND atn.exec_date >= :history_start
               AND atn.exec_date < :exec_date + 1
             GROUP BY dt.cal_month, dt.cal_year
             ORDER BY dt.cal_year DESC, MAX(dt.calendar_date) DESC
@@ -257,23 +317,23 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
     ),
     "TRANSACTION_CHANNELS": ApprovedQuerySpec(
         name="TRANSACTION_CHANNELS",
-        required_params=("cust_no", "year", "exec_date"),
+        required_params=("cust_no", "start_date", "exec_date"),
         timeout_seconds=8,
         max_rows=200,
         scope="customer",
         description="Channel-level transaction count and transfer amount by month.",
         sql="""
-            SELECT x.cust_no, x.ACCESS_CHANNEL, x.debit_Ac_no,
+            SELECT x.ACCESS_CHANNEL, x.debit_Ac_no, x.transfer_ccy AS currency,
                    SUM(x.TRANSFER_AMT) AS transfer_amount,
                    COUNT(x.TRN_REF_NO) AS transaction_count,
-                   y.cal_month
+                   y.cal_year, y.cal_month
             FROM tvmas_transaction_channel x
-            JOIN dtmas_time_series y ON x.trn_dt = y.calendar_date
+            JOIN dtmas_time_series y ON TRUNC(x.trn_dt) = y.calendar_date
             WHERE x.cust_no = :cust_no
-              AND y.cal_year = :year
+              AND x.trn_dt >= :start_date
               AND x.trn_dt < :exec_date + 1
-            GROUP BY x.cust_no, x.ACCESS_CHANNEL, x.debit_Ac_no, y.cal_month
-            ORDER BY y.cal_month
+            GROUP BY x.ACCESS_CHANNEL, x.debit_Ac_no, x.transfer_ccy, y.cal_year, y.cal_month
+            ORDER BY y.cal_year, y.cal_month
         """,
     ),
     "CREDIT_UTILISATION": ApprovedQuerySpec(
@@ -284,13 +344,13 @@ APPROVED_QUERY_REGISTRY: dict[str, ApprovedQuerySpec] = {
         scope="customer",
         description="ELCM facility total limit, used limit, and utilisation %.",
         sql="""
-            SELECT A.CIF_ID,
-                   B.LIMIT_AMT AS TOTAL_LIMIT,
+            SELECT B.LIMIT_AMT AS TOTAL_LIMIT,
                    B.LIMIT_UTILISATION AS USED_LIMIT,
                    (NVL(B.LIMIT_UTILISATION, 0) / NULLIF(NVL(B.LIMIT_AMT, 0), 0)) * 100 AS UTILISATION_PERCENT,
                    'ELCM' AS MODULE,
                    B.EXEC_DATE
-            FROM DTMAS_ELCM_FACILITY_FCUBS A
+            FROM (SELECT LIAB_NO, MIN(CIF_ID) AS CIF_ID FROM DTMAS_ELCM_FACILITY_FCUBS
+                  GROUP BY LIAB_NO HAVING COUNT(DISTINCT CIF_ID) = 1) A
             JOIN FTMAS_ELCM_FACILITY_FCUBS B ON A.LIAB_NO = B.LIAB_NO
             WHERE B.EXEC_DATE = :exec_date
               AND A.CIF_ID = :cust_no
@@ -366,3 +426,85 @@ APPROVED_QUERY_REGISTRY.update({
                FROM TVMAS_CL_DETAILS WHERE cif_id = :cust_no AND exec_date = :exec_date""",
     ),
 })
+
+
+@dataclass(frozen=True)
+class ReportFocus:
+    """Reviewed predicates, applied before grouping, ranking and row limits."""
+
+    anchor: str
+    account: str = ""
+    branch: str = ""
+    currency: str = ""
+
+
+# Only these fixed SQL expressions are eligible for a contextual bind. The
+# anchor must match once so edits to a report cannot silently remove a filter.
+REPORT_FOCUS = {
+    "ACCOUNT_SUMMARY": ReportFocus("WHERE x.cust_no = :cust_no", "x.account_no", "y.acc_branch_code", "y.acc_ccy"),
+    "LOAN_SUMMARY": ReportFocus("WHERE x.cust_no = :cust_no", "x.account_no", "y.branch_code", "y.ccy_code"),
+    "DEPOSIT_HISTORY": ReportFocus("WHERE c.CIF_NO = :cust_no", "c.cif_acc_num", "c.acc_branch_code", "c.acc_ccy"),
+    "INFLOW_OUTFLOW": ReportFocus("WHERE atn.related_customer = :cust_no", "atn.ac_no", "atn.txn_branch", "atn.ac_ccy"),
+    "RECENT_CASH_FLOW": ReportFocus("WHERE atn.related_customer = :cust_no", "atn.ac_no", "atn.txn_branch", "atn.ac_ccy"),
+    "TRANSACTION_CHANNELS": ReportFocus("WHERE x.cust_no = :cust_no", "x.debit_ac_no", currency="x.transfer_ccy"),
+    "DELINQUENCY_HISTORY": ReportFocus("WHERE exec_date = :exec_date", "lon_acc_no", "branch_code", "ccy_code"),
+    "CUSTOMER_CREDIT_HISTORY": ReportFocus("WHERE cif_id = :cust_no", "lon_acc_no", "branch_code", "ccy_code"),
+    "CUSTOMER_LOAN_REPAYMENT": ReportFocus("WHERE p.paid_date >= :start_date", "p.account_number", currency="l.currency"),
+    "CROSS_BORDER_TRANSACTIONS": ReportFocus("WHERE cif.cust_no = :cust_no", branch="ft.txn_branch", currency="ft.transfer_ccy"),
+    "AGENCY_INFLOW_BY_ACCOUNT_CURRENCY": ReportFocus("WHERE t.exec_date>=:month_start", branch="t.txn_branch", currency="t.ac_ccy"),
+    "AGENCY_TOP_INFLOW_BRANCHES": ReportFocus("WHERE t.exec_date>=:month_start", branch="t.txn_branch", currency="t.ac_ccy"),
+    "AGENCY_BRANCH_DEPOSIT_RANK": ReportFocus("WHERE a.exec_date=:exec_date", branch="a.acc_branch_code"),
+    "CREDIT_NPL_BY_BRANCH": ReportFocus("WHERE l.exec_date=:exec_date", branch="l.branch_code", currency="l.ccy_code"),
+    "CREDIT_BRANCH_ARREARS": ReportFocus("WHERE l.exec_date=:exec_date", branch="l.branch_code", currency="l.ccy_code"),
+    "CREDIT_BRANCH_FINANCED": ReportFocus("WHERE l.exec_date=:exec_date", branch="l.branch_code", currency="l.ccy_code"),
+    "MARKETING_DORMANT_ACCOUNTS": ReportFocus("WHERE a.exec_date=:exec_date", branch="a.acc_branch_code", currency="a.acc_ccy"),
+    "MARKETING_DORMANT_BY_BRANCH": ReportFocus("WHERE a.exec_date=:exec_date", branch="a.acc_branch_code", currency="a.acc_ccy"),
+    "CEO_COST_TO_INCOME": ReportFocus("WHERE g.leaf = 'Y'", branch="g.branch_code"),
+    "CEO_TOP_FEE_BRANCHES": ReportFocus("WHERE v.exec_date = :exec_date", branch="v.branch_code"),
+    "CEO_BOTTOM_FEE_BRANCHES": ReportFocus("WHERE v.exec_date = :exec_date", branch="v.branch_code"),
+    "CEO_NPL_BY_SEGMENT": ReportFocus("WHERE l.exec_date = :exec_date", branch="l.branch_code", currency="l.ccy_code"),
+    "CFO_BRANCH_PROFIT": ReportFocus("WHERE g.leaf='Y'", branch="g.branch_code"),
+    "HOB_NET_INTEREST": ReportFocus("WHERE a.exec_date=:exec_date", branch="a.acc_branch_code", currency="a.acc_ccy"),
+    "HOB_HNI_DEPOSIT_TREND": ReportFocus("WHERE c.business_segment='HNI'", branch="a.acc_branch_code", currency="a.acc_ccy"),
+    "RM_BEST_BY_BRANCH": ReportFocus("WHERE a.exec_date = :exec_date", branch="a.acc_branch_code"),
+    "RM_ACCOUNT_STATUS": ReportFocus("WHERE a.exec_date=:exec_date", branch="a.acc_branch_code", currency="a.acc_ccy"),
+    "RM_DEPOSIT_HISTORY": ReportFocus("WHERE a.exec_date BETWEEN :start_date AND :exec_date", branch="a.acc_branch_code"),
+    "RM_HNI_LOAN_HISTORY": ReportFocus("WHERE l.exec_date BETWEEN :start_date AND :exec_date", branch="l.branch_code", currency="l.ccy_code"),
+    "RM_LOAN_REPAYMENT": ReportFocus("WHERE t.exec_date >= :start_date", branch="t.txn_branch", currency="t.ac_ccy"),
+}
+
+
+def focused_query(spec: ApprovedQuerySpec, params: dict) -> tuple[str, dict]:
+    sql = spec.sql
+    binds = {key: params[key] for key in spec.required_params}
+    focus = REPORT_FOCUS.get(spec.name)
+    conditions = []
+    for dimension in ("account", "branch", "currency"):
+        key = "selected_" + dimension
+        if key not in params:
+            continue
+        column = getattr(focus, dimension, "")
+        if not column or sql.count(focus.anchor) != 1:
+            raise ValueError(f"This report does not support filtering by {dimension}.")
+        conditions.append(f"{column} = :{key}")
+        binds[key] = params[key]
+    if conditions:
+        sql = sql.replace(focus.anchor, focus.anchor + " AND " + " AND ".join(conditions))
+    return sql, binds
+
+
+def catalog_statements():
+    """Compile all optional filters when checking import coverage and compatibility."""
+    from datetime import date
+
+    for spec in APPROVED_QUERY_REGISTRY.values():
+        params = {
+            key: date(2000, 1, 1) if key.endswith(("_date", "_start")) else
+                 2000 if key == "year" else "0"
+            for key in spec.required_params
+        }
+        focus = REPORT_FOCUS.get(spec.name)
+        for key in ("account", "branch", "currency"):
+            if getattr(focus, key, ""):
+                params["selected_" + key] = "0"
+        yield spec.name, *focused_query(spec, params)

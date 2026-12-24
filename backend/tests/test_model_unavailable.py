@@ -1,5 +1,3 @@
-import time
-
 import pytest
 
 from app.config import settings
@@ -40,8 +38,9 @@ def test_signed_in_show_everything_needs_no_model(monkeypatch, dashboard):
 
     monkeypatch.setattr(main, 'metric_results', unavailable_reports)
     client = create_app().test_client()
-    with client.session_transaction() as session:
-        session['user'] = {'exp': time.time() + 3600, 'realm_access': {'roles': ['analyst', 'bank_reporting', 'customer_360_all']}}
+    monkeypatch.setattr('app.auth.current_staff', lambda: {
+        'roles': ['analyst', 'bank_reporting', 'customer_360_all'], 'allowed_cifs': [],
+    })
     body = {'prompt': 'show everything', 'cif': '1234', 'dashboard_id': dashboard, 'as_of_date': '2025-12-31'}
     response = client.post('/api/assistant/query', json=body)
     assert response.status_code == 200

@@ -1,0 +1,42 @@
+/* The full text occupies its final position from the first paint. */
+.reply-copy { position: relative; min-width: 0; display: grid; gap: .9rem; }
+.reply-copy [data-piece] { white-space: inherit; }
+.reply-copy[data-typing] [data-piece]:not([data-shown]) { opacity: 0; }
+.reply-copy [data-caret]::after, .typed-accent > span::after {
+  content: "";
+  display: inline-block;
+  width: .073em;
+  margin: 0 -.073em 0 0;
+  transform: translateX(.055em);
+  border-radius: .04em;
+  vertical-align: -.095em;
+  height: .9em;
+  background: var(--highlight);
+  pointer-events: none;
+}
+.reply-copy [data-caret]::after { width: 2px; margin-right: -2px; height: 1.06em; animation: reply-blink .73s step-end infinite; }
+.reply-copy .finish-reply {
+  display: none; border: 1px solid var(--line); color: var(--ink); position: absolute;
+  top: -2.3rem; right: 0; background: var(--surface); width: 1.85rem; height: 1.85rem;
+  padding: 0; border-radius: 50%; place-items: center;
+}
+.reply-copy[data-typing] .finish-reply { display: grid; }
+.exchange:has(.reply-copy[data-typing]) .byline time { visibility: hidden; }
+.typed-accent { color: var(--accent); white-space: nowrap; }
+.typed-accent > span { --step: 0; animation: type-char .001s linear calc(.14s + var(--step) * .087s) backwards; }
+.typed-accent > span:nth-child(2) { --step: 1; }
+.typed-accent > span:nth-child(3) { --step: 2; }
+.typed-accent > span:nth-child(4) { --step: 3; }
+.typed-accent > span:nth-child(5) { --step: 4; }
+.typed-accent > span:nth-child(6) { --step: 5; }
+.typed-accent > span:not(:last-child)::after {
+  opacity: 0;
+  animation: type-beat .087s step-end calc(.14s + var(--step) * .087s);
+}
+.typed-accent > span:last-child::after { animation: reply-blink 1.02s step-end .6s 4 forwards; }
+@keyframes type-char { from { opacity: 0 } to { opacity: 1 } }
+@keyframes type-beat { from { opacity: 1 } to { opacity: 0 } }
+@keyframes reply-blink { 0%,45% {opacity:1} 55%,100% {opacity:0} }
+:root[data-motion=reduced] .typed-accent > span::after { display:none }
+@media (prefers-reduced-motion: reduce) { .typed-accent > span::after { display:none } }
+@media print { .reply-copy [data-piece] { opacity: 1 !important } .finish-reply { display:none !important } }

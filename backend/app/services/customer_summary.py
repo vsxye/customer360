@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from app.config import settings
 from app.services.customer_repository import (
     _cached_oracle_fetch,
     fetch_customer_accounts,
@@ -16,23 +15,16 @@ from app.services.customer_repository import (
     parse_iso_date,
 )
 from app.services.oracle_service import execute_approved_query, is_reporting_configured
-from app.services.redis_cache import cache_get_json, cache_set_json, make_cache_key
-from app.services.reporting_store import REPORT_SOURCES, snapshot_info, source_label
+from app.services.reporting_store import REPORT_SOURCES, source_label
 
 
 def lookup_branch_name(branch_code: str | None) -> str | None:
     if not branch_code or not is_reporting_configured():
         return None
     code = str(branch_code).strip()
-    cache_key = make_cache_key("reporting-meta:branch:" + (snapshot_info()["run_id"] if settings.reporting_backend == "postgres" else "oracle"), {"code": code})
-    cached = cache_get_json(cache_key)
-    if cached is not None:
-        return cached.get("value")
     try:
         rows = execute_approved_query("BRANCH_NAME", {"branch_code": code})
-        value = str(rows[0]["branch_name"]) if rows and rows[0].get("branch_name") else None
-        cache_set_json(cache_key, {"value": value}, ttl=3600)
-        return value
+        return str(rows[0]["branch_name"]) if rows and rows[0].get("branch_name") else None
     except Exception:
         return None
 
@@ -40,16 +32,10 @@ def lookup_branch_name(branch_code: str | None) -> str | None:
 def lookup_nbs_risk_rating(cust_no: str) -> str | None:
     if not cust_no or not is_reporting_configured():
         return None
-    cache_key = make_cache_key("reporting-meta:risk-rating:" + (snapshot_info()["run_id"] if settings.reporting_backend == "postgres" else "oracle"), {"cust_no": cust_no})
-    cached = cache_get_json(cache_key)
-    if cached is not None:
-        return cached.get("value")
     try:
         rows = execute_approved_query("NBS_RISK_RATING", {"cust_no": cust_no})
         val = rows[0].get("risk_rating") if rows else None
-        value = str(val).strip() if val else None
-        cache_set_json(cache_key, {"value": value}, ttl=600)
-        return value
+        return str(val).strip() if val else None
     except Exception:
         return None
 
@@ -122,13 +108,20 @@ def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:
     total_revenue = net_interest + fees_lcy
 
     # Compute verified YTD cash flow summary from INFLOW_OUTFLOW rows matching the reporting year
-    cf_rows = [r for r in inflow_outflow.get("rows", []) if str(r.get("cal_year")) == str(as_of.year)]
+    cf_rows = [r for r in inflow_outflow.get("rows", []) if r.get("cal_year") in (as_of.year, str(as_of.year))]
     inflow_ytd = sum(float(r.get("inflow") or 0) for r in cf_rows)
     outflow_ytd = sum(float(r.get("outflow") or 0) for r in cf_rows)
 
     # Compute verified digital YTD summary from TRANSACTION_CHANNELS
     ch_rows = channels.get("rows", [])
-    digital_ytd = sum(float(r.get("transfer_amount") or 0) for r in ch_rows)
+    digital_by_currency = {}
+    for row in ch_rows:
+        currency = row.get("currency")
+        if currency and row.get("transfer_amount") is not None:
+            digital_by_currency[currency] = digital_by_currency.get(currency, 0) + float(row["transfer_amount"])
+    comparable = len(digital_by_currency) == 1 and all(
+        row.get("currency") and row.get("transfer_amount") is not None for row in ch_rows
+    )
     digital_txns = sum(int(r.get("transaction_count") or 0) for r in ch_rows)
 
     products = {
@@ -158,12 +151,14 @@ def fetch_customer_summary(cust_no: str, as_of_date: str) -> dict[str, Any]:
             "inflow_ytd": round(inflow_ytd, 2) if cf_rows else None,
             "outflow_ytd": round(outflow_ytd, 2) if cf_rows else None,
             "net_cash_flow": round(inflow_ytd - outflow_ytd, 2) if cf_rows else None,
-            "digital_ytd": round(digital_ytd, 2) if ch_rows else None,
+            "digital_ytd": round(next(iter(digital_by_currency.values())), 2) if comparable else None,
+            "digital_currency": next(iter(digital_by_currency)) if comparable else None,
+            "digital_by_currency": {currency: round(value, 2) for currency, value in digital_by_currency.items()},
             "digital_txns": digital_txns if ch_rows else None,
-            "products_count": len(products),
-            "accounts_count": len(accounts.get("rows", [])),
-            "loans_count": len(loans.get("rows", [])),
-            "delinquent_count": len(delinquency.get("rows", [])),
+            "products_count": len(products) if accounts["source"] in REPORT_SOURCES and loans["source"] in REPORT_SOURCES else None,
+            "accounts_count": len(accounts["rows"]) if accounts["source"] in REPORT_SOURCES else None,
+            "loans_count": len(loans["rows"]) if loans["source"] in REPORT_SOURCES else None,
+            "delinquent_count": len(delinquency["rows"]) if delinquency["source"] in REPORT_SOURCES else None,
             "tenure_years": _tenure_years(profile_row.get("cif_creation_date") if profile_row else None, as_of),
             "risk_rating": risk_rating,
         },

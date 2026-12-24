@@ -76,6 +76,7 @@ HELDOUT = {
     "mkt-deposit-mix": "How is the deposit base split by type?",
     "mkt-retail-status": "Compare dormant and active retail customers",
     "mkt-deposit-growth": "How quickly are deposits increasing?",
+    "mkt-dormant-accounts": "Which dormant accounts have the largest balances?",
     "mkt-dormant-by-branch": "Which locations have the most dormant accounts on the books?",
     "crd-npl-branch": "Find branches with high levels of non-performing loans",
     "crd-arrears-branch": "Where are past-due amounts concentrated by branch?",

@@ -1,0 +1,482 @@
+[
+  {
+    "prompt": "cust monthend bals pls",
+    "desk": "customer-360",
+    "id": "c360-month-end"
+  },
+  {
+    "prompt": "credit utilsiation for this client",
+    "desk": "customer-360",
+    "id": "c360-credit-utilisation"
+  },
+  {
+    "prompt": "Can I see the money this customer sent or received across borders?",
+    "desk": "customer-360",
+    "id": "c360-cross-border"
+  },
+  {
+    "prompt": "Provide a breakdown of this customer's transactions by channel.",
+    "desk": "customer-360",
+    "id": "c360-digital-channels"
+  },
+  {
+    "prompt": "yoy P&L vs last yr",
+    "desk": "ceo",
+    "id": "ceo-yoy-pnl"
+  },
+  {
+    "prompt": "costto income raito for the bank",
+    "desk": "ceo",
+    "id": "ceo-cost-income"
+  },
+  {
+    "prompt": "Which five branches brought in the least from fees and commissions?",
+    "desk": "ceo",
+    "id": "ceo-bottom-branches"
+  },
+  {
+    "prompt": "Compare the non-performing loan ratio across business segments.",
+    "desk": "ceo",
+    "id": "ceo-npl-segment"
+  },
+  {
+    "prompt": "P&L mvmt mtd pls",
+    "desk": "cfo",
+    "id": "cfo-mtd-pnl"
+  },
+  {
+    "prompt": "summry of KPIs by GL catgory",
+    "desk": "cfo",
+    "id": "cfo-gl-summary"
+  },
+  {
+    "prompt": "Can you break down where our revenue and fees come from?",
+    "desk": "cfo",
+    "id": "cfo-income-mix"
+  },
+  {
+    "prompt": "Compare the profitability of each branch.",
+    "desk": "cfo",
+    "id": "cfo-branch-profit"
+  },
+  {
+    "prompt": "rm acct stats plz",
+    "desk": "rm",
+    "id": "rm-account-stats"
+  },
+  {
+    "prompt": "RM high net worth loan portflio trend",
+    "desk": "rm",
+    "id": "rm-loan-trend"
+  },
+  {
+    "prompt": "Who's got the biggest deposit book among the RMs at each branch?",
+    "desk": "rm",
+    "id": "rm-best-by-branch"
+  },
+  {
+    "prompt": "Show how loan repayments have changed over time for this relationship manager.",
+    "desk": "rm",
+    "id": "rm-loan-repayment"
+  },
+  {
+    "prompt": "tot rev + net int income",
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis"
+  },
+  {
+    "prompt": "repaymnts on avtive loans",
+    "desk": "head-of-business",
+    "id": "hob-active-loans"
+  },
+  {
+    "prompt": "How have our high net worth clients' deposits been moving lately?",
+    "desk": "head-of-business",
+    "id": "hob-deposit-trend"
+  },
+  {
+    "prompt": "Report aggregate revenue alongside net interest income.",
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis"
+  },
+  {
+    "prompt": "retail accts active vs dormnt",
+    "desk": "marketing",
+    "id": "mkt-retail-status"
+  },
+  {
+    "prompt": "retial depositmix by product",
+    "desk": "marketing",
+    "id": "mkt-deposit-mix"
+  },
+  {
+    "prompt": "How fast is our retail customer base growing?",
+    "desk": "marketing",
+    "id": "mkt-customer-growth"
+  },
+  {
+    "prompt": "Provide a branch-level breakdown of dormant accounts.",
+    "desk": "marketing",
+    "id": "mkt-dormant-by-branch"
+  },
+  {
+    "prompt": "br wise npl % pls",
+    "desk": "credit",
+    "id": "crd-npl-branch"
+  },
+  {
+    "prompt": "arreers summry for each branch",
+    "desk": "credit",
+    "id": "crd-arrears-branch"
+  },
+  {
+    "prompt": "Can we pull up the big loan exposures we're carrying?",
+    "desk": "credit",
+    "id": "ceo-large-exposure"
+  },
+  {
+    "prompt": "Present the loans financed by each branch.",
+    "desk": "credit",
+    "id": "crd-loans-branch"
+  },
+  {
+    "prompt": "dep inflow / br / acct ccy",
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency"
+  },
+  {
+    "prompt": "rank brnaches on deposit balances",
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits"
+  },
+  {
+    "prompt": "Which ten branches have the most deposit money coming in?",
+    "desk": "agency-banking",
+    "id": "agb-top-inflow"
+  },
+  {
+    "prompt": "Break down incoming deposits by branch and by the currency of the receiving account.",
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency"
+  },
+  {
+    "prompt": "Where did the balances stand at each monthly close?",
+    "desk": "customer-360",
+    "id": "c360-month-end"
+  },
+  {
+    "prompt": "Money coming in versus going out, month by month please",
+    "desk": "customer-360",
+    "id": "c360-txn-volume"
+  },
+  {
+    "prompt": "What is this client left with once liabilities are deducted from assets?",
+    "desk": "customer-360",
+    "id": "c360-net-position"
+  },
+  {
+    "prompt": "Any transfers across national borders for this client?",
+    "desk": "customer-360",
+    "id": "c360-cross-border"
+  },
+  {
+    "prompt": "customer transactions via which channels",
+    "desk": "customer-360",
+    "id": "c360-digital-channels"
+  },
+  {
+    "prompt": "Receipts and payments over the past thirty days for this customer",
+    "desk": "customer-360",
+    "id": "c360-last-30"
+  },
+  {
+    "prompt": "How much of the available credit line has this client drawn down?",
+    "desk": "customer-360",
+    "id": "c360-credit-utilisation"
+  },
+  {
+    "prompt": "Which deposit and borrowing products does the client already hold with us?",
+    "desk": "customer-360",
+    "id": "c360-products"
+  },
+  {
+    "prompt": "How does the share of nonperforming loans vary across business segments?",
+    "desk": "ceo",
+    "id": "ceo-npl-segment"
+  },
+  {
+    "prompt": "Can I see the income statement against the prior year?",
+    "desk": "ceo",
+    "id": "ceo-yoy-pnl"
+  },
+  {
+    "prompt": "Need the five weakest branches on fees and commissions",
+    "desk": "ceo",
+    "id": "ceo-bottom-branches"
+  },
+  {
+    "prompt": "Which borrowers represent our largest lending exposures?",
+    "desk": "ceo",
+    "id": "ceo-large-exposure"
+  },
+  {
+    "prompt": "How much do we spend for every unit of income we earn?",
+    "desk": "ceo",
+    "id": "ceo-cost-income"
+  },
+  {
+    "prompt": "Who leads the branch network in commission and fee earnings?",
+    "desk": "ceo",
+    "id": "ceo-top-branches"
+  },
+  {
+    "prompt": "operating costs as a percentage of income pls",
+    "desk": "ceo",
+    "id": "ceo-cost-income"
+  },
+  {
+    "prompt": "Bad loan ratios split by customer segment for the board pack",
+    "desk": "ceo",
+    "id": "ceo-npl-segment"
+  },
+  {
+    "prompt": "A rollup of the general ledger, please",
+    "desk": "cfo",
+    "id": "cfo-gl-summary"
+  },
+  {
+    "prompt": "What are the different sources of our income?",
+    "desk": "cfo",
+    "id": "cfo-income-mix"
+  },
+  {
+    "prompt": "How profitable is each of our branches?",
+    "desk": "cfo",
+    "id": "cfo-branch-profit"
+  },
+  {
+    "prompt": "Can you pull the earnings statement from the beginning of the month to date?",
+    "desk": "cfo",
+    "id": "cfo-mtd-pnl"
+  },
+  {
+    "prompt": "income composition by type",
+    "desk": "cfo",
+    "id": "cfo-income-mix"
+  },
+  {
+    "prompt": "Break out the bottom line across branches for finance review",
+    "desk": "cfo",
+    "id": "cfo-branch-profit"
+  },
+  {
+    "prompt": "gl totals overview",
+    "desk": "cfo",
+    "id": "cfo-gl-summary"
+  },
+  {
+    "prompt": "month so far profit loss numbers",
+    "desk": "cfo",
+    "id": "cfo-mtd-pnl"
+  },
+  {
+    "prompt": "Repayments received on loans in my book please",
+    "desk": "rm",
+    "id": "rm-loan-repayment"
+  },
+  {
+    "prompt": "How are all our relationship managers performing side by side?",
+    "desk": "rm",
+    "id": "rm-all-performance"
+  },
+  {
+    "prompt": "Which RM has the biggest deposit book in each branch?",
+    "desk": "rm",
+    "id": "rm-best-by-branch"
+  },
+  {
+    "prompt": "account statistics for my portfolio",
+    "desk": "rm",
+    "id": "rm-account-stats"
+  },
+  {
+    "prompt": "How has the deposit base under my management moved over time?",
+    "desk": "rm",
+    "id": "rm-deposit-trend"
+  },
+  {
+    "prompt": "Show me the trend in lending balances in my portfolio",
+    "desk": "rm",
+    "id": "rm-loan-trend"
+  },
+  {
+    "prompt": "Branch by branch, who leads the relationship team on deposit balances?",
+    "desk": "rm",
+    "id": "rm-best-by-branch"
+  },
+  {
+    "prompt": "my customers loan paybacks",
+    "desk": "rm",
+    "id": "rm-loan-repayment"
+  },
+  {
+    "prompt": "Break down the main revenue measures across business segments",
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis"
+  },
+  {
+    "prompt": "What repayments are coming in on loans that are still active?",
+    "desk": "head-of-business",
+    "id": "hob-active-loans"
+  },
+  {
+    "prompt": "Is our deposit book expanding or shrinking over time?",
+    "desk": "head-of-business",
+    "id": "hob-deposit-trend"
+  },
+  {
+    "prompt": "active facilities loan repayment figures",
+    "desk": "head-of-business",
+    "id": "hob-active-loans"
+  },
+  {
+    "prompt": "How are the different segments performing on revenue?",
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis"
+  },
+  {
+    "prompt": "need deposit balance movements over the months",
+    "desk": "head-of-business",
+    "id": "hob-deposit-trend"
+  },
+  {
+    "prompt": "Show collections against the live loan book",
+    "desk": "head-of-business",
+    "id": "hob-active-loans"
+  },
+  {
+    "prompt": "revenue indicators for business lines please",
+    "desk": "head-of-business",
+    "id": "hob-revenue-kpis"
+  },
+  {
+    "prompt": "How many inactive dormant accounts are there at each branch?",
+    "desk": "marketing",
+    "id": "mkt-dormant-by-branch"
+  },
+  {
+    "prompt": "How has our customer base grown over time?",
+    "desk": "marketing",
+    "id": "mkt-customer-growth"
+  },
+  {
+    "prompt": "What is the make-up of our deposits by product?",
+    "desk": "marketing",
+    "id": "mkt-deposit-mix"
+  },
+  {
+    "prompt": "Can I get a breakdown of retail accounts by their current status?",
+    "desk": "marketing",
+    "id": "mkt-retail-status"
+  },
+  {
+    "prompt": "How fast are deposit balances growing?",
+    "desk": "marketing",
+    "id": "mkt-deposit-growth"
+  },
+  {
+    "prompt": "Need an itemised list of accounts that have gone dormant",
+    "desk": "marketing",
+    "id": "mkt-dormant-accounts"
+  },
+  {
+    "prompt": "retail customer additions trend",
+    "desk": "marketing",
+    "id": "mkt-customer-growth"
+  },
+  {
+    "prompt": "Dormancy counts across the branch network",
+    "desk": "marketing",
+    "id": "mkt-dormant-by-branch"
+  },
+  {
+    "prompt": "How much lending is on the books at each branch?",
+    "desk": "credit",
+    "id": "crd-loans-branch"
+  },
+  {
+    "prompt": "Which branches have overdue loan instalments and how much is overdue?",
+    "desk": "credit",
+    "id": "crd-arrears-branch"
+  },
+  {
+    "prompt": "Nonperforming loan percentages across our branches please",
+    "desk": "credit",
+    "id": "crd-npl-branch"
+  },
+  {
+    "prompt": "Where are our biggest individual borrower exposures?",
+    "desk": "credit",
+    "id": "ceo-large-exposure"
+  },
+  {
+    "prompt": "Branch level loan portfolio sizes",
+    "desk": "credit",
+    "id": "crd-loans-branch"
+  },
+  {
+    "prompt": "payments in arrears by branch",
+    "desk": "credit",
+    "id": "crd-arrears-branch"
+  },
+  {
+    "prompt": "List the large credit exposures for the lending committee",
+    "desk": "credit",
+    "id": "ceo-large-exposure"
+  },
+  {
+    "prompt": "branch wise bad loan ratios",
+    "desk": "credit",
+    "id": "crd-npl-branch"
+  },
+  {
+    "prompt": "Split incoming funds by the currency the account is denominated in",
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency"
+  },
+  {
+    "prompt": "How much do we hold in deposits at each branch?",
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits"
+  },
+  {
+    "prompt": "Bring up the largest incoming deposit flows",
+    "desk": "agency-banking",
+    "id": "agb-top-inflow"
+  },
+  {
+    "prompt": "branch deposit book balances",
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits"
+  },
+  {
+    "prompt": "Money coming in grouped by account ccy please",
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency"
+  },
+  {
+    "prompt": "Who tops the ranking for deposit inflows?",
+    "desk": "agency-banking",
+    "id": "agb-top-inflow"
+  },
+  {
+    "prompt": "Can I see receipts broken down by account currency?",
+    "desk": "agency-banking",
+    "id": "agb-inflow-by-account-currency"
+  },
+  {
+    "prompt": "What is the distribution of deposit balances across branches?",
+    "desk": "agency-banking",
+    "id": "agb-branch-deposits"
+  }
+]

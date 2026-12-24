@@ -20,8 +20,8 @@ def canonical(rows):
     return sorted(json.dumps({key: value(item) for key, item in row.items()}, sort_keys=True) for row in rows)
 
 
-def verify(customer, account, as_of):
-    params = {**reporting_params(as_of, customer), 'account_no': account, 'branch_code': '001'}
+def verify(customer, account, as_of, rm_id, branch_code):
+    params = {**reporting_params(as_of, customer), 'account_no': account, 'branch_code': branch_code, 'rm_id': rm_id}
     failures = []
     with get_thin_pool().acquire() as source:
         source.call_timeout = 120000
@@ -53,5 +53,7 @@ if __name__ == '__main__':
     parser.add_argument('--customer', required=True)
     parser.add_argument('--account', required=True)
     parser.add_argument('--as-of-date', type=date.fromisoformat, required=True)
+    parser.add_argument('--rm-id', required=True)
+    parser.add_argument('--branch-code', required=True)
     args = parser.parse_args()
-    raise SystemExit(bool(verify(args.customer, args.account, args.as_of_date)))
+    raise SystemExit(bool(verify(args.customer, args.account, args.as_of_date, args.rm_id, args.branch_code)))

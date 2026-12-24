@@ -8,7 +8,8 @@ from typing import Any
 import oracledb
 
 from app.config import settings
-from app.services.query_registry import APPROVED_QUERY_REGISTRY
+from app.services.query_registry import APPROVED_QUERY_REGISTRY, focused_query
+from app.services.reporting_store import uses_postgres
 
 _pool: oracledb.ConnectionPool | None = None
 _pool_lock = Lock()
@@ -36,7 +37,7 @@ def is_oracle_configured() -> bool:
 
 
 def is_reporting_configured() -> bool:
-    return bool(settings.postgres_dsn) if settings.reporting_backend == 'postgres' else is_oracle_configured()
+    return bool(settings.postgres_dsn) if uses_postgres() else is_oracle_configured()
 
 
 def get_thin_pool() -> oracledb.ConnectionPool:
@@ -48,7 +49,7 @@ def get_thin_pool() -> oracledb.ConnectionPool:
         if _pool is None:
             _pool = oracledb.create_pool(
                 user=_clean_credential(settings.oracle_user),
-                password=_clean_credential(settings.oracle_password),
+                password=settings.oracle_password,
                 dsn=_clean_dsn(settings.oracle_dsn),
                 min=2,
                 max=10,
@@ -126,13 +127,13 @@ def execute_approved_query(tool_name: str, params: dict[str, Any]) -> list[dict[
     if missing:
         raise ValueError(f"Missing required parameter(s) for {tool_name}: {', '.join(missing)}")
 
-    bound = {p: params[p] for p in spec.required_params}
-    if settings.reporting_backend == 'postgres':
+    sql, bound = focused_query(spec, params)
+    if uses_postgres():
         from app.services.reporting_store import execute_snapshot_query
-        rows = execute_snapshot_query(spec.sql, bound, spec.timeout_seconds * 1000, spec.max_rows)
+        rows = execute_snapshot_query(sql, bound, spec.timeout_seconds * 1000, spec.max_rows)
         return [{key: _serialize_value(value) for key, value in row.items()} for row in rows]
     return execute_readonly_query(
-        spec.sql,
+        sql,
         params=bound,
         timeout_ms=spec.timeout_seconds * 1000,
         max_rows=spec.max_rows,

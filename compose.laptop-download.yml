@@ -1,0 +1,18 @@
+# Temporary, model-only provisioning. No reporting database or browser.
+services:
+  downloader:
+    image: ollama/ollama:0.40.25
+    pull_policy: never
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    volumes: [local_models:/root/.ollama]
+    networks: [provision]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+networks:
+  provision: {}
+volumes:
+  local_models:

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import re
 
+from app.services.banking_corpus import PHRASES
+from app.services.banking_language import routing_text
 from app.services.dashboard_queries import DASHBOARD_METRICS
 
 KEYWORD_CATALOG: dict[str, list[str]] = {
@@ -66,7 +68,7 @@ KEYWORD_CATALOG: dict[str, list[str]] = {
     "cfo-branch-profit": ["branch profit", "branch profitability"],
     "cfo-gl-summary": ["gl", "nim", "roe", "kpi summary", "figures", "kpi", "metrics", "ratios"],
     "rm-account-stats": ["account stat", "account stats", "account statistics", "dormant", "frozen", "attrition", "inactive", "rm", "relation manager", "relationship manager", "manager", "managers", "portfolio"],
-    "rm-deposit-trend": ["deposit historical", "deposit trend", "rm deposit", "hanifa", "rm", "relation manager", "relationship manager", "manager", "managers", "performance"],
+    "rm-deposit-trend": ["deposit historical", "deposit trend", "rm deposit", "rm", "relation manager", "relationship manager", "manager", "managers", "performance"],
     "rm-loan-trend": ["loan trend", "hni loan", "rm", "relation manager", "relationship manager"],
     "rm-loan-repayment": ["rm repayment", "loan repayment", "cl module", "relation manager", "relationship manager"],
     "rm-best-by-branch": ["best performing rm by branch", "branchwise best rm", "top performing relationship manager per branch"],
@@ -91,9 +93,10 @@ KEYWORD_CATALOG: dict[str, list[str]] = {
     "mkt-deposit-mix": ["deposit mix", "term deposit"],
     "mkt-retail-status": ["retail status", "active vs dormant"],
     "mkt-deposit-growth": ["deposit growth"],
+    "mkt-dormant-accounts": ["dormant accounts", "dormant MWK accounts", "dormant USD accounts", "dormant deposit accounts"],
     "mkt-dormant-by-branch": ["dormant accounts by branch", "dormant by branch", "dormant account counts by branch",
                                "branches by dormant accounts", "dormancy by branch"],
-    "crd-npl-branch": ["npl branch", "npl ratio by branch", "npl"],
+    "crd-npl-branch": ["npl by branch", "npl branch", "npl ratio by branch", "npl"],
     "crd-arrears-branch": ["arrear", "arrears", "penalty"],
     "crd-loans-branch": ["loans financed", "loans by branch", "loans branch", "financed"],
     "agb-top-inflow": ["inflow hub", "top inflow", "deposit inflow", "deposit inflows", "deposit inflow branches",
@@ -106,12 +109,12 @@ KEYWORD_CATALOG: dict[str, list[str]] = {
 for _wid, _phrases in {
     "c360-accounts": ["accounts and balances", "savings account", "savings accounts"],
     "c360-month-end": ["deposit history", "balance by month", "closing balances"],
-    "c360-loan-repayment": ["loan repayments", "repayment trend", "payments on loans", "paid instalments"],
+    "c360-loan-repayment": ["monthly repayments", "monthly loan repayments", "loan repayments", "repayment trend", "payments on loans", "paid instalments"],
     "c360-revenue": ["customer revenue", "customer fees", "contribution from the relationship"],
     "c360-products": ["deposit and loan products held"],
     "c360-last-30": ["30-day cash flow"],
     "c360-txn-volume": ["cash came in", "credits and debits", "money in and out", "incoming and outgoing cash"],
-    "c360-credit-utilisation": ["approved facility", "available credit limit"],
+    "c360-credit-utilisation": ["approved facility", "available credit limit", "facility usage", "facility utilisation", "credit line drawn", "limit usage", "share of limit used"],
     "c360-digital-channels": ["transaction channels"],
     "c360-delinquency": ["loan delinquency"],
     "ceo-yoy-pnl": ["last year profit", "year over year profit", "yearly p&l", "profit comparison", "profitability to last year"],
@@ -119,8 +122,8 @@ for _wid, _phrases in {
     "ceo-top-branches": ["highest commission branches", "best performing branches"],
     "ceo-bottom-branches": ["lowest commission branches", "underperforming branches"],
     "ceo-npl-segment": ["non performing loans by segment", "nonperforming loans by segment"],
-    "ceo-large-exposure": ["largest borrowers", "borrower exposure", "largest exposures"],
-    "cfo-mtd-pnl": ["daily p&l", "month to date profit", "daily profit movement"],
+    "ceo-large-exposure": ["large loan exposure", "large loan exposures", "largest borrowers", "borrower exposure", "largest exposures"],
+    "cfo-mtd-pnl": ["mtd p&l", "mtd pnl", "mtd profit", "daily p&l", "month to date profit", "daily profit movement"],
     "cfo-income-mix": ["income breakdown", "income sources", "revenue mix"],
     "cfo-branch-profit": ["branch net result", "profit by branch"],
     "cfo-gl-summary": ["general ledger indicators", "general ledger summary", "net interest margin"],
@@ -137,9 +140,41 @@ for _wid, _phrases in {
     "crd-npl-branch": ["non performing loans by branch", "nonperforming loans by branch"],
     "crd-arrears-branch": ["past due by branch", "arrears by branch", "branch arrears"],
     "crd-loans-branch": ["loan originations by branch", "financed loans by branch"],
+    "agb-inflow-by-account-currency": ["inflows by account currency", "inflow by account currency"],
     "agb-branch-deposits": ["branch deposit balances", "deposit balance ranking"],
 }.items():
     KEYWORD_CATALOG[_wid].extend(_phrases)
+
+# Business terminology for common staff requests. Each phrase maps to a
+# reviewed source. Do not infer a direction, a currency or a missing filter.
+for _wid, _phrases in {
+    "c360-loan-position": ["principal left", "principal remaining", "still owed", "amount owed", "debt outstanding", "does he owe", "does she owe", "does the client owe"],
+    "c360-loan-repayment": ["instalments received", "payments collected", "monthly instalments", "repayments received"],
+    "c360-accounts": ["savings balances", "cash in savings", "cash sitting in savings"],
+    "c360-cross-border": ["overseas payments", "foreign transfers", "payments from abroad", "payments from overseas"],
+    "c360-txn-volume": ["incoming vs outgoing", "incomings and outgoings", "monthly credits and debits"],
+    "c360-delinquency": ["instalments missed", "instalments overdue", "payments missed", "missed payments"],
+    "rm-all-performance": ["performance across all officers", "compare officers", "all managers performance"],
+    "rm-best-by-branch": ["leading manager per branch", "manager leads at each branch", "top officer by branch"],
+    "rm-account-stats": ["accounts under management", "status of managed accounts", "managed account health"],
+    "rm-loan-repayment": ["portfolio collections", "repayments for the managed portfolio", "collections for the managed portfolio"],
+    "rm-deposit-trend": ["portfolio deposit movement", "deposits in the managed book"],
+    "hob-revenue-kpis": ["net interest income", "interest earned less interest paid", "interest income net of interest expense"],
+    "ceo-cost-income": ["overheads to income", "overhead as a percentage of income", "overhead as a percent of earnings", "operating cost ratio"],
+    "ceo-top-branches": ["highest commissions", "most commission", "largest fee earners"],
+    "ceo-bottom-branches": ["lowest commissions", "least net fees", "lowest net fees"],
+    "mkt-dormant-accounts": ["idle deposits", "dormant deposits", "inactive deposits"],
+    "mkt-dormant-by-branch": ["idle deposits per branch", "inactive deposits per branch", "dormant deposits by branch"],
+    "crd-loans-branch": ["financing disbursed by branch", "disbursements per branch", "amount disbursed per branch"],
+    "agb-inflow-by-account-currency": ["receipts by account currency", "inflows in each currency"],
+    "agb-top-inflow": ["credit receipts ranked", "highest credit inflows"],
+}.items():
+    KEYWORD_CATALOG[_wid].extend(_phrases)
+
+if PHRASES.keys() != KEYWORD_CATALOG.keys():
+    raise ValueError("The language corpus must cover exactly the approved reports")
+for _wid, _examples in PHRASES.items():
+    KEYWORD_CATALOG[_wid] = list(dict.fromkeys([*KEYWORD_CATALOG[_wid], *_examples.split("|")]))
 
 DASHBOARD_ALL_WIDGETS: dict[str, list[str]] = {
     "customer-360": [
@@ -171,7 +206,7 @@ DASHBOARD_ALL_WIDGETS: dict[str, list[str]] = {
     "rm": ["rm-all-performance", "rm-best-by-branch", "rm-account-stats", "rm-deposit-trend", "rm-loan-trend", "rm-loan-repayment"],
     "head-of-business": ["hob-revenue-kpis", "hob-deposit-trend", "hob-active-loans"],
     "marketing": ["mkt-customer-growth", "mkt-deposit-mix", "mkt-retail-status", "mkt-deposit-growth",
-                  "mkt-dormant-by-branch"],
+                  "mkt-dormant-by-branch", "mkt-dormant-accounts"],
     "credit": ["crd-npl-branch", "crd-arrears-branch", "crd-loans-branch", "ceo-large-exposure"],
     "agency-banking": ["agb-top-inflow", "agb-branch-deposits", "agb-inflow-by-account-currency"],
 }
@@ -207,11 +242,13 @@ ROUTER_SYSTEM = (
 )
 
 
-def router_input(dashboard: str, prompt: str) -> str:
+def router_input(dashboard: str, prompt: str, candidates: set[str] | None = None) -> str:
     reports = []
     for wid in DASHBOARD_ALL_WIDGETS[dashboard]:
+        if candidates is not None and wid not in candidates:
+            continue
         metric = DASHBOARD_METRICS.get(wid)
-        description = f'{metric.title}: {metric.description}' if metric else ', '.join(KEYWORD_CATALOG[wid])
+        description = f'{metric.title}: {metric.description}' if metric else ', '.join(KEYWORD_CATALOG[wid][:14])
         reports.append(f'{wid}: {description}')
     return f"Dashboard: {dashboard}\nApproved reports and their meaning:\n" + '\n'.join(reports) + f"\nRequest: {prompt}"
 
@@ -258,42 +295,74 @@ _NON_FEE_BRANCH_RANK_RE = re.compile(
 _CROSS_BRANCH_ACCOUNT_RE = re.compile(
     r"\b(?:by\s+(?:gender|age|branch|branches)|per\s+branch|across\s+branches|frozen\s+accounts?)\b"
 )
-_PHRASE_WEIGHTS: dict[str, list[tuple[str, int]]] = {
-    wid: [(f" {wording} ", len(wording.split()) ** 2) for wording in phrases if wording]
-    for wid, phrases in _PHRASES_BY_ID.items()
-}
+_PHRASE_INDEX: dict[str, list[tuple[str, str, int]]] = {}
+for _wid, _names in _PHRASES_BY_ID.items():
+    for _name in _names:
+        _parts = _name.split()
+        if _parts:
+            _PHRASE_INDEX.setdefault(_parts[0], []).append((_wid, f" {_name} ", len(_parts) ** 2))
 
 
 def rm_branch_leader_request(prompt: str) -> bool:
     return bool(re.search(r'\b(?:branchwise|branch[ -]wise|by branch|per branch|each branch|every branch)\b', prompt, re.I)
             and re.search(r'\b(?:rms?|relationship managers?|relation managers?)\b', prompt, re.I)
-            and re.search(r'\b(?:best|highest|top performing)\b', prompt, re.I))
+            and re.search(r'\b(?:best|highest|top performing|top rms?|top relationship managers?)\b', prompt, re.I))
+
+
+def has_specific_match(prompt: str, ids: list[str]) -> bool:
+    """Protect an explicit multiword catalog phrase from lexical reranking."""
+    normalized = f" {normalize_query(routing_text(prompt))} "
+    return any(
+        " " in phrase and f" {phrase} " in normalized
+        for wid in ids for phrase in _PHRASES_BY_ID.get(wid, ())
+    )
 
 
 def keyword_route(prompt: str, dashboard: str) -> list[str]:
+    prompt = routing_text(prompt)
     if re.search(r'\b(?:credit history|repayment history|loan history)\b', prompt, re.I):
         return ['c360-credit-history', 'c360-loan-repayment']
-    if rm_branch_leader_request(prompt):
-        return ["rm-best-by-branch"]
+    prompt = re.sub(r"\bfor (?:the |our )?(?:month|quarter|year)[ -]end (?:review|briefing|meeting|pack)\b", " ", prompt)
+    prompt = re.sub(r"\b(by|per|each|every) (?:bank )?office\b", r"\1 branch", prompt)
+    prompt = re.sub(r"\binterest (?:earned|income) (?:after subtracting|minus|less) interest (?:paid|expense)\b", "net interest income", prompt)
     selected = []
     local = set(DASHBOARD_ALL_WIDGETS[dashboard])
     prompt = re.sub(r"\bprofit\s+and\s+loss\b", "p&l", prompt.lower())
     for pattern, repl in _CONNECTED_NAMES:
         prompt = pattern.sub(repl, prompt)
-    for clause in _CLAUSE_SPLIT_RE.split(prompt):
+    clauses = _CLAUSE_SPLIT_RE.split(prompt)
+    # A second clause can inherit "loan" from the first and vice versa.
+    # Keep the stock (amount owed) separate from the flow (amount paid).
+    loan_breakdown = (
+        dashboard == "customer-360" and len(clauses) > 1
+        and re.search(r"\bloans?\b", prompt)
+        and re.search(r"\b(?:positions?|exposures?|outstanding|loan balances?)\b", prompt)
+        and not re.search(r"\b(?:not|without|exclude|ignore|except|portfolio|arrears|missed|scheduled|due)\b", prompt)
+    )
+    for clause in clauses:
+        if (loan_breakdown and re.search(r"\b(?:repayments?|repaid|paid back)\b", clause)
+                and not re.search(r"\b(?:deposits?|balances?|positions?|exposures?|outstanding)\b", clause)):
+            selected.append("c360-loan-repayment")
+            continue
+        if rm_branch_leader_request(clause):
+            selected.append("rm-best-by-branch")
+            continue
         normalized = f" {normalize_query(clause)} "
+        if re.search(r"\bdormant (?:[a-z]{3} )?accounts? (?:by|per) branch\b", normalized):
+            normalized = " dormant accounts by branch "
         blocked: set[str] = set()
         if _NON_FEE_BRANCH_RANK_RE.search(normalized):
             blocked.update({"ceo-top-branches", "ceo-bottom-branches"})
         if _CROSS_BRANCH_ACCOUNT_RE.search(normalized):
             blocked.update({"c360-accounts", "c360-month-end"})
-        scored = [
-            (
-                wid,
-                0 if wid in blocked else max((weight for padded, weight in weights if padded in normalized), default=0),
-            )
-            for wid, weights in _PHRASE_WEIGHTS.items()
-        ]
+        # Visit only phrases starting with a word in this clause. Preserve
+        # catalog order for ties and never include arbitrary model output.
+        evidence: dict[str, int] = {}
+        for token in set(normalized.split()):
+            for wid, padded, weight in _PHRASE_INDEX.get(token, ()):
+                if wid not in blocked and padded in normalized:
+                    evidence[wid] = max(weight, evidence.get(wid, 0))
+        scored = [(wid, evidence[wid]) for wid in KEYWORD_CATALOG if wid in evidence]
         local_best = max((score for wid, score in scored if wid in local), default=0)
         global_best = max((score for wid, score in scored if wid not in local), default=0)
         if global_best >= 4 and global_best > local_best:

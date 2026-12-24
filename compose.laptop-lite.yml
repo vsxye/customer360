@@ -1,0 +1,11 @@
+# Use the same smaller base for routing and explanations on a single machine.
+services:
+  backend:
+    environment: &lighter
+      LLM_MODEL: qwen2.5:3b
+      LLM_ANSWER_MODEL: qwen2.5:3b
+  maintenance:
+    environment: *lighter
+  ollama:
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "3072"
